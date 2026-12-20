@@ -1,0 +1,287 @@
+app:
+  shadow_mode: true
+  shadow_passive_scan: true
+  poll_interval_seconds: 2.0
+  debounce_seconds: 4.0
+  standby_session: 文件传输助手
+  pause_file: PAUSE
+  db_path: data/autopilot.db
+  log_dir: logs
+  screenshot_dir: logs/screenshots
+whitelist:
+  direct:
+    exact: []
+    regex: []
+  group:
+    exact:
+    - 【VIP】深圳【轻酷电竞】售后群
+    - 【VIP】【深圳BE电竞】售后群
+    - 【VIP】【深圳星美电竞】售后群
+    - 【VIP】【江西怒喵电竞】售后群
+    - 【VIP】佛山【绿道电竞】售后群
+    - 【VIP】【深圳圳天电竞】售后群
+    - 【VIP】【深圳酷玩电竞】售后群
+    - 【VIP】深圳【海豹电竞】售后群
+    - 【VIP】深圳【杰升电竞】售后群
+    - 【VIP】深圳-卜卜电竞-售后群
+    - 【VIP】【新疆趣丸电竞】售后群
+    - 【VIP】【新疆AI爱电竞】售后群
+    - 【VIP】【西安速酷电竞】售后群
+    - 【VIP】【新疆常青电竞】旺旺吧售后群
+    - 【VIP】【东莞首漫电竞售后群】
+    - 【VIP】【佛山青柠电竞】售后群
+    - 【VIP】【东莞潮缇电竞】售后群
+    - 【VIP】【大连飞跃电竞】售后群
+    - 【VIP】【西安酷娱电竞】售后群
+    - 【VIP】【新疆提莫电竞】售后群
+    - 【VIP】【新疆智盈电竞】售后群
+    - 【VIP】【山东临沂青春电竞】售后群
+    - 【VIP】[银杏Plus]双子星电竞
+    - 【重要客户】【绵阳半糖电竞】售后群
+    - 【VIP】矩阵PLUS【青岛山水电竞】售后群
+    - (不补网费）【VIP】【广州桔上电竞】售后群
+    - 【西安四季蒲公英】售后群
+    - 【VIP】矩阵Plus【济南丰盛电竞】售后群
+    - 【VIP】【陕西宝鸡七鱼电竞】售后群
+    - 【VIP】牛牛电竞【山东云端电竞大学城店】售后群
+    - 【VIP】【兰陵魔龙电竞】售后群
+    - 【VIP】银杏PLUS【非凡电竞】售后群
+    - 【VIP】【新疆玖伍电竞】售后群
+    - 【VIP】深圳【橙子电竞】售后群
+    - 【VIP】【山东头蛇电竞】售后群
+    - 【VIP】矩阵Plus【青岛幸孚猫电竞】售后群
+    - 【VIP】【星美电竞】香港（旺角店）售后群
+    - 【VIP】【西安三疯电竞】售后群
+    - 【VIP】【青岛Xone电竞】银杏售后群
+    - 【VIP】西安【极电竞】售后群
+    - 【VIP】【深圳轻网联盟】售后群
+    - 【VIP】【安徽E族电竞连锁】售后群
+    - 【VIP】SIX电竞银杏售后群
+    - 【VIP】【西安米子电竞】售后群
+    - 【VIP】【阿克苏巅峰电竞】售后群
+    - 【VIP】银杏PLUS【莱森电竞】售后群
+    regex:
+    - 轻酷电竞
+    - 深圳BE电竞
+    - 深圳星美电竞
+    - 江西怒喵电[竞竟]
+    - 绿道电竞
+    - 深圳圳天电竞
+    - 深圳酷玩电[竞竟]
+    - 海豹电[竞竟]
+    - 杰升电[竞竟]
+    - 卜卜电[竞竟]
+    - 新疆趣丸电[竞竟]
+    - AI爱电[竞竟]
+    - 西安速酷电[竞竟]
+    - 新疆常青电[竞竟]
+    - 首漫电[竞竟]
+    - 青柠电[竞竟]
+    - 潮缇电[竞竟]
+    - 大连飞跃电[竞竟]
+    - 西安酷娱电[竞竟]
+    - 新疆提莫电[竞竟]
+    - 智盈电[竞竟]
+    - 青春电[竞竟]
+    - 双子星电[竞竟]
+    - 半糖电[竞竟]
+    - 【VIP】.*(?:售后|银杏Plus|电[竞竟]|网咖|网吧)
+    - 【重要客户】.*(?:售后|电[竞竟]|网咖|网吧)
+    - 青岛山水电[竞竟]
+    - 桔上电[竞竟]
+    - 四季蒲公英
+    - 济南丰盛|丰盛电[竞竟]
+    - 宝鸡七鱼|七鱼电[竞竟]
+    - 山东云端电[竞竟]|云端电竞大学城
+    - 兰陵魔龙|魔龙电[竞竟]
+    - 非凡电[竞竟]
+    - 新疆玖伍|玖伍电[竞竟]
+    - 橙子电[竞竟]
+    - 头蛇电[竞竟]
+    - 幸孚猫电[竞竟]
+    - 三疯电[竞竟]
+    - X-?one电[竞竟]
+    - 西安【?极电[竞竟]
+    - 轻网联盟
+    - 安徽E?族电[竞竟]
+    - SIX电[竞竟]
+    - 米子电[竞竟]
+    - 阿克苏巅峰电[竞竟]
+    - 莱森电[竞竟]
+  profiles: {}
+group_policy:
+  require_at_me: false
+  ignore_carrier_types:
+  - system
+  - emoji
+  - recall
+  human_carrier_types:
+  - voice
+  ignore_short_phrases:
+  - 收到
+  - 好的
+  - 谢谢
+  - 感谢
+  - ok
+  - OK
+  - 嗯
+  - 嗯嗯
+  - 好
+  - 知道了
+  - 辛苦了
+  - 好了
+  - 好了1
+  - 好滴
+  - 好滴谢谢
+  - OK谢谢
+  - ok谢谢
+  - 已补
+  - 已发
+  - 已处理
+  - 已改
+  - 已作废
+  - 👍
+  - '[玫瑰]'
+  - '[强]'
+  - '[握手]'
+llm:
+  timeout_seconds: 45.0
+  max_retries_per_provider: 2
+  mask_pii: true
+  min_confidence: 0.7
+  sensitive_keywords:
+  - 投诉
+  - 举报
+  - 律师
+  - 起诉
+  - 工商
+  - '12315'
+  - 骗子
+  - 退款
+  - 赔偿
+  providers:
+  - name: gemini-primary
+    protocol: gemini
+    enabled: false
+    model: gemini-2.5-flash
+    api_key: ${GEMINI_API_KEY}
+    supports_vision: true
+    temperature: 0.1
+  - name: deepseek-backup
+    protocol: openai_compatible
+    enabled: true
+    model: deepseek-chat
+    api_key: ${DEEPSEEK_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://api.deepseek.com/v1
+  - name: qwen-backup
+    protocol: openai_compatible
+    enabled: false
+    model: qwen-plus
+    api_key: ${DASHSCOPE_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  - name: zhipu-backup
+    protocol: openai_compatible
+    enabled: false
+    model: glm-4-flash
+    api_key: ${ZHIPU_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://open.bigmodel.cn/api/paas/v4
+  - name: kimi-moonshot
+    protocol: openai_compatible
+    enabled: false
+    model: moonshot-v1-8k
+    api_key: ${MOONSHOT_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://api.moonshot.cn/v1
+  - name: doubao-ark
+    protocol: openai_compatible
+    enabled: false
+    model: doubao-1-5-pro-32k-250115
+    api_key: ${ARK_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://ark.cn-beijing.volces.com/api/v3
+  - name: siliconflow
+    protocol: openai_compatible
+    enabled: false
+    model: deepseek-ai/DeepSeek-V3
+    api_key: ${SILICONFLOW_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://api.siliconflow.cn/v1
+  - name: hunyuan-tencent
+    protocol: openai_compatible
+    enabled: false
+    model: hunyuan-turbo
+    api_key: ${HUNYUAN_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://api.hunyuan.cloud.tencent.com/v1
+  - name: qianfan-ernie
+    protocol: openai_compatible
+    enabled: false
+    model: ernie-4.5-turbo-32k
+    api_key: ${QIANFAN_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://qianfan.baidubce.com/v2
+  - name: minimax
+    protocol: openai_compatible
+    enabled: false
+    model: MiniMax-Text-01
+    api_key: ${MINIMAX_API_KEY}
+    supports_vision: false
+    temperature: 0.1
+    base_url: https://api.minimax.chat/v1
+  - name: openai-compatible-custom
+    protocol: openai_compatible
+    enabled: false
+    model: gpt-4o-mini
+    api_key: ${OPENAI_API_KEY}
+    supports_vision: true
+    temperature: 0.1
+    base_url: https://api.openai.com/v1
+  - name: anthropic-backup
+    protocol: anthropic
+    enabled: false
+    model: claude-3-5-haiku-latest
+    api_key: ${ANTHROPIC_API_KEY}
+    supports_vision: true
+    temperature: 0.1
+    base_url: https://api.anthropic.com
+  - name: local-lmstudio
+    protocol: local_reserved
+    enabled: true
+    model: qwen/qwen2.5-vl-7b
+    api_key: lm-studio
+    supports_vision: true
+    temperature: 0.1
+    base_url: http://127.0.0.1:1234/v1
+web_actions:
+  base_url: http://8.156.41.136:8445
+  user_data_dir: browser_profile
+  headless: false
+  action_timeout_ms: 20000
+  dry_run_writes: true
+  shadow_skip_web_browser: true
+  login_expired_url_keywords:
+  - login
+  - signin
+  - passport
+  - sso
+sender:
+  min_delay_seconds: 1.5
+  max_delay_seconds: 4.0
+  verify_header_before_send: true
+  verify_message_after_send: true
+ops:
+  max_replies_per_session_per_minute: 3
+  max_replies_global_per_hour: 60
+  heartbeat_timeout_seconds: 120
+  alert_webhook_url: ${WECOM_ALERT_WEBHOOK}

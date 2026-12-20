@@ -1,0 +1,84 @@
+# 回复逻辑与模板配置（已对接银杏售后插件 4 类核心操作流 + 只读查会员，可在控制台实时调整）
+global:
+  reply_tone_prompt: "语气专业、礼貌、简洁，严禁编造未经银杏后台确认的金额、券名、等级或执行结果。"
+  prefer_template_over_llm: true
+
+# 可视化意图回复规则（会同步注入大模型提示词用于消息识别与回复生成）
+rules:
+  - id: "rule_yinxing_netfee"
+    name: "补扣网费"
+    intent: "yinxing_netfee_adjust"
+    enabled: true
+    trigger_hint: "门店或客户要求给某个或多个8位会员ID补网费、送网费、出红奖励/活动奖励/停车费补贴（正数）或扣网费、扣除多补网费（负数），需提取 store_keyword（正文/群昵称/单店群名）、uid（8位会员号，多个用逗号分隔）、money（带正负号数字）和可选 remark"
+    reply_mode: "template"
+    template: "已处理：{summary}，请核对。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_issue_coupon"
+    name: "发放优惠券"
+    intent: "yinxing_issue_coupon"
+    enabled: true
+    trigger_hint: "门店或客户要求给指定会员补发或发放优惠券，需提取 store_keyword、uid、coupon_name（券名关键词）以及可选 quantity（张数，默认1）和 remark"
+    reply_mode: "template"
+    template: "已发券：{summary}，请会员在券包查看。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_cancel_coupon"
+    name: "核销/作废优惠券"
+    intent: "yinxing_cancel_coupon"
+    enabled: true
+    trigger_hint: "门店或客户要求把优惠券核销、作废、取消、扣券，需提取 store_keyword、uid、coupon_keyword（券名或面额关键词，如 50、4小时券）以及可选 quantity（核销张数，支持中文数字如四张->4，默认1）"
+    reply_mode: "template"
+    template: "已核销作废：{summary}。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_points"
+    name: "补扣/修改积分"
+    intent: "yinxing_points_adjust"
+    enabled: true
+    trigger_hint: "门店或客户要求扣除积分（points_delta 填负数如 -1000）、补发积分（points_delta 填正数如 +500）或直接修改积分（target_points 填目标非负整数），可单独触发也可与补网费组合成「扣积分补网费」综合流程"
+    reply_mode: "template"
+    template: "积分已调整：{summary}。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_update_level"
+    name: "修改会员等级"
+    intent: "yinxing_update_level"
+    enabled: true
+    trigger_hint: "门店或客户要求调整/升级/修改某个会员的会员等级（如改成黄金会员、钻石会员、VIP等），需提取 store_keyword、uid、target_level（目标等级名）"
+    reply_mode: "template"
+    template: "等级已调整：{summary}。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_clear_netfee"
+    name: "清空网费（清除本金+扣除全部赠送）"
+    intent: "yinxing_clear_netfee"
+    enabled: true
+    trigger_hint: "门店或客户要求把会员网费清空/清零（同时清除本金与扣除全部赠送），或明确要求清除本金、扣除全部赠送，需提取 store_keyword、uid 以及可选 clear_scope（all/principal/gift）与 principal_amount"
+    reply_mode: "template"
+    template: "已清空网费：{summary}，请核对。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_member_info"
+    name: "会员信息查询"
+    intent: "yinxing_member_info"
+    enabled: true
+    trigger_hint: "仅查询指定门店会员的当前等级、积分或余额，不涉及网费、发券、作废或改等级修改"
+    reply_mode: "template"
+    template: "已查询到会员信息：{summary}。"
+    llm_guidance: ""
+
+# 系统通用兜底模板
+templates:
+  yinxing_netfee_adjust: "已处理：{summary}，请核对。"
+  yinxing_issue_coupon: "已发券：{summary}，请会员在券包查看。"
+  yinxing_cancel_coupon: "已作废：{summary}。"
+  yinxing_update_level: "等级已调整：{summary}。"
+  yinxing_points_adjust: "积分已调整：{summary}。"
+  yinxing_clear_netfee: "已清空网费：{summary}，请核对。"
+  yinxing_composite: "已按顺序完成综合处理：{summary}，请核对。"
+  yinxing_member_info: "已查询到会员信息：{summary}。"
+  echo_lookup: "您好，已为您查询到相关信息：{summary}。如需进一步处理请随时告知。"
+  missing_fields: "收到，麻烦补充一下：{missing_fields_text}，我马上为您处理。"
+  action_failed: "当前后台处理遇到一点波动，我已转人工同事跟进核实。"
+  default_reply: "{summary}"

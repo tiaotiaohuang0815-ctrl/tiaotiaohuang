@@ -1,0 +1,69 @@
+# 企业微信桌面客户端定位配置
+# Stage 0 实测结果（WeCom 5.0.16.6016，2026-12-20）：
+#   WeWorkWindow 仅暴露 3 个 UIA 节点（WeWorkWindow / TitleBarWindow / PerryShadowWnd），
+#   未暴露会话列表、消息区、输入框的 UIA 子节点。
+#   因此主引擎设为 visual_roi（基于主窗口相对区域 + OpenCV 红点 + RapidOCR），同时保留 uia 兼容层。
+
+detected_version: "5.0.16.6016"
+strategy: "visual_roi"  # "visual_roi" | "uia" | "hybrid"
+
+window:
+  process_name: "WXWork.exe"
+  class_name: "WeWorkWindow"
+  title_regex: ".*企业微信.*"
+  # 建议固定企微主窗口大小以提升 ROI 稳定性（可选，0 表示不强制调整）
+  preferred_width: 1225
+  preferred_height: 1006
+
+# 基于 WeWorkWindow 主窗口的归一化相对区域 [x1, y1, x2, y2]（取值 0.0 ~ 1.0）
+# 同时启用 adaptive_vertical_px：按企微 5.0 顶部搜索/标题栏与底部工具栏的固定像素高度自适应纵坐标，
+# 无论将企微窗口拉高(1006px)还是拉矮(775px)，4 个区域框都始终精准贴合。
+adaptive_vertical_px:
+  enabled: true
+  session_list_top_px: 108
+  header_top_px: 8
+  header_bottom_px: 66
+  message_top_px: 68
+  message_bottom_inset_px: 285
+  input_bottom_inset_px: 120
+
+rois:
+  # 左侧会话列表列（含未读红点与最新消息预览）
+  session_list: [0.05, 0.11, 0.445, 0.99]
+  # 中间顶部当前会话标题栏（发送前强校验用）
+  chat_header: [0.455, 0.015, 0.865, 0.085]
+  # 中间聊天消息正文区（避开右侧群公告/群成员栏与底部工具栏）
+  message_area: [0.455, 0.085, 0.865, 0.715]
+  # 底部输入框点击点 [x, y]（归一化坐标）
+  input_box_point: [0.58, 0.82]
+
+# UIA 备用定位规则（若未来企微开启无障碍/或在其他版本暴露子控件时使用）
+controls:
+  session_list:
+    control_types: ["ListControl", "PaneControl"]
+    name_keywords: ["会话", "消息", "Session", "ChatList"]
+  chat_header:
+    control_types: ["TextControl", "EditControl", "ButtonControl"]
+    name_keywords: []
+  message_list:
+    control_types: ["ListControl", "DocumentControl"]
+    name_keywords: ["消息", "Message", "聊天记录"]
+  input_box:
+    control_types: ["EditControl", "DocumentControl"]
+    name_keywords: ["输入", "发送", "Enter", "输入消息"]
+  send_button:
+    control_types: ["ButtonControl"]
+    name_keywords: ["发送(S)", "发送"]
+
+ocr_fallback:
+  enabled: true
+  # 未读红点 HSV 颜色阈值（OpenCV 匹配企微未读红点）
+  red_dot_hsv_ranges:
+    - lower: [0, 120, 120]
+      upper: [10, 255, 255]
+    - lower: [170, 120, 120]
+      upper: [180, 255, 255]
+  min_red_dot_area_px: 16
+  max_red_dot_area_px: 800
+  # 气泡左右分界（占 message_area 宽度的比例）：大于此阈值视为右侧“自己发出”的气泡，过滤防死循环
+  outgoing_bubble_x_ratio: 0.62

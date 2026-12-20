@@ -1,0 +1,4370 @@
+fuzzy_min_score: 0.62
+fuzzy_margin: 0.12
+use_llm_tiebreaker: true
+prefer_active_server: true
+chains:
+- id: chain_qingku_shenzhen
+  name: 深圳轻酷电竞连锁（实景表）
+  brand: 轻酷电竞
+  city: 深圳
+  group_patterns:
+  - 轻酷电竞
+  stores:
+  - server_id: '36294'
+    mch_id: '70287'
+    name: 轻酷电竞光明店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70309'
+    name: 轻酷电竞沙井店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70292'
+    name: 轻酷电竞大浪店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70293'
+    name: 轻酷电竞龙华店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70308'
+    name: 轻酷电竞壹城中心店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70281'
+    name: 轻酷电竞白石龙店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70289'
+    name: 轻酷电竞福田中洲湾店
+    city: 深圳
+    aliases:
+    - 福田中洲湾
+    - 中洲湾
+    - 中洲湾店
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70310'
+    name: 轻酷电竞民治店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70291'
+    name: 轻酷电竞沙井京基百纳店
+    city: 深圳
+    aliases:
+    - 京基百纳
+    - 京基百纳店
+    - 轻酷棋牌+电竞京基百纳店
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70294'
+    name: 轻酷电竞南岭店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '73901'
+    name: 轻酷电竞南头古城店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_be_shenzhen
+  name: 深圳BE电竞连锁（实景表）
+  brand: BE电竞
+  city: 深圳
+  group_patterns:
+  - BE电竞
+  stores:
+  - server_id: '36294'
+    mch_id: '46940'
+    name: BE电竞旧
+    city: 深圳
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '36294'
+    mch_id: '47013'
+    name: BE电竞光明店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '47035'
+    name: BE电竞沙井店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '48283'
+    name: BE电竞民治店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '49869'
+    name: BE电竞京基百纳店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '53766'
+    name: BE电竞小牛店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '57548'
+    name: BE电竞南岭店
+    city: 深圳
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '36294'
+    mch_id: '58190'
+    name: BE电竞蓝冰鱼电竞旧
+    city: 深圳
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '36294'
+    mch_id: '61232'
+    name: be电竞大浪店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '61234'
+    name: BE电竞大浪店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '61881'
+    name: BE电竞白石龙店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63177'
+    name: BE电竞壹城中心店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64211'
+    name: BE电竞中洲湾店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64592'
+    name: BE电竞月光宝盒店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64991'
+    name: BE电竞爱联店旧
+    city: 深圳
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '36294'
+    mch_id: '66231'
+    name: BE电竞龙华店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69012'
+    name: be电竞横岗店旧
+    city: 深圳
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '36294'
+    mch_id: '69013'
+    name: be电竞横岗店
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69014'
+    name: be电竞横岗店
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72807'
+    name: be电竞永湖卓弘店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71901'
+    name: BE电竞南岭店
+    city: 深圳
+    aliases:
+    - 南岭汇佳
+    - 南岭汇佳店
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72303'
+    name: 广东BE电竞横岗店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72385'
+    name: be电竞蓝冰鱼店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72299'
+    name: 广东BE电竞爱联店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '74403'
+    name: be电竞吉祥店
+    city: 深圳
+    aliases:
+    - 吉祥
+    - 吉祥店
+    enabled: true
+    is_online: true
+- id: chain_xingmei_shenzhen
+  name: 深圳星美电竞连锁（实景表）
+  brand: 星美电竞
+  city: 深圳
+  group_patterns:
+  - 星美电竞
+  stores:
+  - server_id: '36047'
+    mch_id: '36050'
+    name: 星美电竞(春风店)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '36069'
+    name: 星美电竞(黄贝岭店)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '36070'
+    name: 星美电竞(万象店)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '36416'
+    name: 星美电竞（登良店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '40111'
+    name: 星美电竞(壹方城店)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '42593'
+    name: 星美电竞（清湖店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '44568'
+    name: 星美电竞（坂田店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '46449'
+    name: 星美电竞（万科里店）
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '49336'
+    name: 星美电竞(镇口店)
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '54779'
+    name: 星美电竞(永旺店)
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '56093'
+    name: 星美电竞(沙井店)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '56863'
+    name: 禁用账号星美电竞百佳华店
+    city: 深圳
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '36047'
+    mch_id: '56865'
+    name: 星美电竞（坂田百佳华店）
+    city: 深圳
+    aliases:
+    - 坂田百佳华
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '57603'
+    name: 星美电竞(平洲店)
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '57828'
+    name: 星美电竞(万达店)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '59155'
+    name: 星美电竞（岭悦荟店）
+    city: 佛山
+    aliases:
+    - 岭悦荟
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '60009'
+    name: '[商业区]星美电竞（龙华百佳华店）'
+    city: 深圳
+    aliases:
+    - 龙华百佳华
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '60269'
+    name: 星美电竞酒店（黄贝岭店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '61412'
+    name: 星美电竞（华强广场店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '62509'
+    name: 星美电竞（杨美店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '66109'
+    name: 星美电竞酒店-黄贝岭店
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '66110'
+    name: 星美电竞酒店-黄贝岭店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '66111'
+    name: 星美电竞酒店-翻身店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '66112'
+    name: 星美电竞酒店-振业店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '66664'
+    name: 星美电竞（里水店）
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '68143'
+    name: 星美电竞（千灯湖店）
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '68497'
+    name: 星美电竞（南新店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '69809'
+    name: 星美电竞（旺角店）
+    city: 九龙
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '70120'
+    name: 星美电竞酒店—清湖店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '70795'
+    name: 星美电竞（花都宝泰来店）
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '71782'
+    name: 星美电竞(南山茂业)
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '73977'
+    name: 星美电竞天河新天地店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '74033'
+    name: 星美电竞东门茂业店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '74433'
+    name: 深圳星美电竞
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36047'
+    mch_id: '74435'
+    name: 广东星美电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '60111'
+    name: 星美电竞岭悦荟店
+    city: 深圳
+    aliases:
+    - 岭悦荟
+    enabled: true
+    is_online: false
+- id: chain_numiao_jiangxi
+  name: 江西怒喵电竞连锁（实景表）
+  brand: 怒喵电竞
+  city: 江西
+  group_patterns:
+  - 怒喵电[竞竟]
+  stores:
+  - server_id: '48188'
+    mch_id: '69406'
+    name: 怒喵电竞（奥体天虹店）
+    city: 南昌
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '68863'
+    name: 怒喵电竞南大店
+    city: 南昌
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '66847'
+    name: 怒喵电竞（瑶湖店）
+    city: 南昌
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '67578'
+    name: 怒喵电竞（华勤店）
+    city: 南昌
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '72399'
+    name: 怒喵电竞（黑金店）
+    city: 南昌
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '69512'
+    name: 江西臻火电竞
+    city: 江西 南昌 青山湖
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_lvdao_foshan
+  name: 佛山绿道电竞连锁（实景表）
+  brand: 绿道电竞
+  city: 佛山
+  group_patterns:
+  - 绿道电竞
+  stores:
+  - server_id: '46530'
+    mch_id: '53865'
+    name: 绿道电竞【金沙州店】
+    city: 佛山
+    aliases:
+    - 金沙洲
+    - 金沙洲店
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '67755'
+    name: 绿道电竞虎猫店
+    city: 惠州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '67979'
+    name: 绿道电竞江门店
+    city: 江门
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '62426'
+    name: 绿道电竞【神行店】
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '67974'
+    name: 绿道电竞揭阳店
+    city: 揭阳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '59650'
+    name: 广东绿道电竞【海丰店】
+    city: 汕尾
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '57643'
+    name: 绿道电竞【嘉洲店】
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '62865'
+    name: 绿道电竞【清远店】
+    city: 清远
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '62205'
+    name: 绿道电竞【鹏瑞利店】
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '62656'
+    name: 绿道电竞【普宁店】
+    city: 揭阳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '46530'
+    mch_id: '53829'
+    name: 绿道电竞【恒福店】
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_zhentian_shenzhen
+  name: 深圳圳天电竞连锁（实景表）
+  brand: 圳天电竞
+  city: 深圳
+  group_patterns:
+  - 圳天电竞
+  stores:
+  - server_id: '36294'
+    mch_id: '42948'
+    name: 圳天电竞红桂店
+    city: 深圳
+    aliases:
+    - 红桂店
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '43204'
+    name: 圳天电竞松园店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '43207'
+    name: 圳天电竞都会店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '43209'
+    name: 圳天电竞八卦岭店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '55602'
+    name: 圳天电竞7号网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '55838'
+    name: 圳天电竞南联店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '56525'
+    name: 圳天电竞蛇口店
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '56526'
+    name: 圳天电竞蛇口店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59698'
+    name: 圳天电竞东门店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '60574'
+    name: 圳天电竞西乡店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '62175'
+    name: 圳天电竞龙华弓村店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '62202'
+    name: 圳天电竞龙华华富店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63954'
+    name: 圳天电竞爱联店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67160'
+    name: 圳天电竞平湖店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68139'
+    name: 圳天电竞青悦汇店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69529'
+    name: 圳天电竞上梅林店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69874'
+    name: 圳天电竞龙岗盛平店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70446'
+    name: 圳天电竞横岗店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_kuwan_shenzhen
+  name: 深圳酷玩电竞连锁（实景表）
+  brand: 酷玩电竞
+  city: 深圳
+  group_patterns:
+  - 酷玩电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '56340'
+    name: 酷玩电竞龙华汽车站店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58620'
+    name: 酷玩电竞民治店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '60471'
+    name: 酷玩电竞景龙店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '60705'
+    name: 酷玩电竞蛇口店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63768'
+    name: 酷玩电竞（富民店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63983'
+    name: 酷玩电竞（布吉店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64606'
+    name: 酷玩电竞（宝能店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66659'
+    name: 深圳酷玩电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71455'
+    name: 酷玩电竞（杨美店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67581'
+    name: 酷玩电竞 （海洋舰电竞）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68867'
+    name: 酷玩电竞（下水径店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67646'
+    name: 酷玩电竞（景龙店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67668'
+    name: 酷玩电竞（皇冠店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67496'
+    name: 深圳酷玩电竞（蛇口店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67803'
+    name: 酷玩电竞 （六约星衍店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67260'
+    name: 深圳酷玩电竞（布吉店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70448'
+    name: 酷玩电竞（莲塘店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67477'
+    name: 酷玩电竞（皮特猫店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71997'
+    name: 酷玩电竞（固戍红湾店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70622'
+    name: 酷玩电竞（五和店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70675'
+    name: 酷玩电竞（天虹店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67497'
+    name: 酷玩电竞（民治店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71349'
+    name: 酷玩电竞（白坭坑店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67666'
+    name: 酷玩电竞（红树林网咖）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70436'
+    name: 酷玩电竞（宝安中心店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68729'
+    name: 酷玩电竞（嘉汇广场店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70958'
+    name: 酷玩电竞（坪山店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67766'
+    name: 酷玩电竞（聚乐电竞）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67551'
+    name: 酷玩电竞（宝能店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67264'
+    name: 深圳酷玩电竞（富民店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69329'
+    name: 酷玩电竞（海岸城店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '73139'
+    name: 云小样电竞（上芬店）
+    city: 广东 深圳 龙华
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '73533'
+    name: 云小样电竞（鸿致店）
+    city: 广东 深圳 龙华
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '73139'
+    name: 云小样电竞（上芬店）
+    city: 广东 深圳 龙华
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '73533'
+    name: 云小样电竞（鸿致店）
+    city: 广东 深圳 龙华
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '74059'
+    name: 云小样电竞下水径店
+    city: 广东 深圳 龙岗
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '74519'
+    name: 云小样电竞（东湖店）
+    city: 广东 惠州 惠城
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_haibao_shenzhen
+  name: 深圳海豹电竞连锁（实景表）
+  brand: 海豹电竞
+  city: 深圳
+  group_patterns:
+  - 海豹电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '69017'
+    name: 海豹电竞(福城店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70316'
+    name: 深海豹电竞（废）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70809'
+    name: 深海豹电竞
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70810'
+    name: 深圳深海豹电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71176'
+    name: 海豹电竞福城店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71177'
+    name: 海豹电竞观澜店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71194'
+    name: 海豹电竞（提莫店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72521'
+    name: 海豹电竞-启航电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71102'
+    name: 海豹电竞（八卦岭店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '73203'
+    name: 海豹电竞新田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_jiesheng_shenzhen
+  name: 深圳杰升电竞连锁（实景表）
+  brand: 杰升电竞
+  city: 深圳
+  group_patterns:
+  - 杰升电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '71155'
+    name: 杰升电竞会员中心
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71770'
+    name: 深圳杰升电竞坂田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71768'
+    name: 杰升电竞水湾店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71586'
+    name: 杰升电竞上塘店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_bubu_shenzhen
+  name: 深圳卜卜电竞连锁（实景表）
+  brand: 卜卜电竞
+  city: 深圳
+  group_patterns:
+  - 卜卜电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '69876'
+    name: 卜卜电竞（公明百佳华店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '71557'
+    name: 卜卜电竞新和店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_quwan_xinjiang
+  name: 新疆趣丸电竞连锁（实景表）
+  brand: 趣丸电竞
+  city: 新疆
+  group_patterns:
+  - 趣丸电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '56937'
+    name: 常青趣丸电竞馆
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '58402'
+    name: 新疆趣丸电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '59232'
+    name: 趣丸电竞（头号玩家店）
+    city: 图木舒克
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '68706'
+    name: 趣丸电竞-小炸电竞新民五路店
+    city: 哈密
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '61954'
+    name: 趣丸电竞-莎车人人首座店
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '67022'
+    name: 喀什市-趣丸电竞（乐活店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '68705'
+    name: 趣丸电竞-小炸电竞红鼎花园店
+    city: 哈密
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65748'
+    name: 库车-趣丸电竞亮点（欧洲世纪店）
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '59976'
+    name: 趣丸电竞-麦盖提县肆次元店
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '70422'
+    name: 莎车县趣丸电竞馆
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '70476'
+    name: 趣丸电竞-小炸电竞上海新城店
+    city: 哈密
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '63228'
+    name: 趣丸电竞-石河子嘿熊电竞馆
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '63720'
+    name: 喀什市-趣丸电竞（明宇店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65744'
+    name: 库车-趣丸电竞亮点（幸福城店）
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '61546'
+    name: 趣丸电竞-石河子卓威电竞上海城店
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65749'
+    name: 库车-趣丸电竞亮点（龙泽苑店）
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '61866'
+    name: 趣丸电竞-叁陆伍电竞俱乐部
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '61704'
+    name: 趣丸电竞-融合星动电竞网咖
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '60635'
+    name: 趣丸电竞-阿克陶云端极客店
+    city: 克孜勒苏柯尔克孜
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '62283'
+    name: 趣丸电竞-泽普虎牙电竞馆
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '68546'
+    name: 趣丸电竞-石河子卓威电竞中医院店
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '62468'
+    name: 趣丸电竞-叶城县阿办电竞酒店
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '59822'
+    name: 趣丸电竞-和田市极地电竞店
+    city: 和田
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '70674'
+    name: 趣丸电竞-乌市小炸电竞璟曜里店
+    city: 乌鲁木齐
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '59456'
+    name: 趣丸电竞-巴楚县新世纪电竞店
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '67759'
+    name: 趣丸电竞-乌鲁木齐机器猫店
+    city: 乌鲁木齐
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '58482'
+    name: 喀什市-趣丸电竞（海悦店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '60470'
+    name: 趣丸电竞-阿图什魔城店
+    city: 克孜勒苏柯尔克孜
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '67167'
+    name: 喀什市-趣丸电竞（晨光店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65753'
+    name: 库车-趣丸电竞亮点（旗舰店）
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_aidianjing_xinjiang
+  name: 新疆AI爱电竞连锁（实景表）
+  brand: 爱电竞
+  city: 新疆
+  group_patterns:
+  - AI爱电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '57929'
+    name: 爱电竞网咖.台球（大学店）（已迁移）
+    city: 石河子
+    aliases: []
+    enabled: false
+    is_online: false
+  - server_id: '31816'
+    mch_id: '64313'
+    name: 爱电竞网咖.电竞胶囊（友谊店）
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '70878'
+    name: 新疆AI爱电竞
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '72449'
+    name: 石河子爱电竞万达店
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '71178'
+    name: 爱电竞网咖大学店
+    city: 石河子
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '73923'
+    name: 克拉玛依爱电竞金色嘉苑店
+    city: 克拉玛依
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '74195'
+    name: 克拉玛依爱电竞和家乐店
+    city: 克拉玛依
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_suku_xian
+  name: 西安速酷电竞连锁（实景表）
+  brand: 速酷电竞
+  city: 西安
+  group_patterns:
+  - 速酷电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '67557'
+    name: 速酷电竞
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '67771'
+    name: 速酷电竞（曲江店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '69139'
+    name: 速酷电竞航天店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '69140'
+    name: 速酷电竞尚莱店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '69368'
+    name: 速酷电竞（西安金滹沱店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '70496'
+    name: 速酷电竞山水怡居店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '74739'
+    name: 速酷电竞安康万达店
+    city: 安康
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_changqing_xinjiang
+  name: 新疆常青电竞连锁（实景表）
+  brand: 常青电竞
+  city: 新疆
+  group_patterns:
+  - 常青电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '31816'
+    name: 常青电竞
+    city: 乌鲁木齐
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '56937'
+    name: 常青趣丸电竞馆
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '69296'
+    name: 常青Plus电竞
+    city: 乌鲁木齐
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '70592'
+    name: 喀什星时空电竞馆
+    city: 喀什
+    aliases:
+    - 星时空电竞
+    - 星时空
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '74371'
+    name: 阿勒泰市千鸟电竞
+    city: 阿勒泰
+    aliases:
+    - 千鸟电竞
+    - 千鸟
+    enabled: true
+    is_online: true
+- id: chain_shouman_dongguan
+  name: 东莞首漫电竞连锁（实景表）
+  brand: 首漫电竞
+  city: 东莞
+  group_patterns:
+  - 首漫电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '57642'
+    name: 首漫电竞长富店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63124'
+    name: 首漫电竞合肥万象公馆店
+    city: 合肥
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66057'
+    name: 首漫电竞利港银河店
+    city: 合肥
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64183'
+    name: 首漫电竞莞城店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '65168'
+    name: 首漫电竞南城店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68296'
+    name: 首漫电竞天益城店
+    city: 惠州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64612'
+    name: 首漫电竞赢海店
+    city: 合肥
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67139'
+    name: 首漫电竞尚泽店
+    city: 合肥
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '65379'
+    name: 首漫电竞塘厦店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '61125'
+    name: 首漫电竞石龙店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67975'
+    name: 首漫电竞增城店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '62434'
+    name: 首漫电竞长安万科店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67276'
+    name: 首漫电竞新一城店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '62464'
+    name: 首漫电竞合肥龙湖光年店
+    city: 合肥
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59223'
+    name: 首漫电竞长盛店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '61841'
+    name: 首漫电竞大岭山店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '57267'
+    name: 首漫电竞清溪店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67253'
+    name: 首漫电竞横沥店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_qingning_foshan
+  name: 佛山青柠电竞连锁（实景表）
+  brand: 青柠电竞
+  city: 佛山
+  group_patterns:
+  - 青柠电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '55525'
+    name: 青柠电竞万有引力店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66883'
+    name: 青柠电竞江海中环店
+    city: 江门
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68138'
+    name: 青柠电竞智巧店
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '56159'
+    name: 青柠电竞高明星宇店
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64491'
+    name: 青柠电竞太阳城店
+    city: 中山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '55526'
+    name: 青柠电竞梦飞网咖
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64314'
+    name: 青柠电竞·桌球（畅兴店）
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72645'
+    name: 青柠电竞轩宇店
+    city: 江门
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69038'
+    name: 青柠电竞域拓店
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67140'
+    name: 青柠电竞（闽欣店）
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66224'
+    name: 青柠电竞万象汇店
+    city: 佛山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63198'
+    name: 青柠电竞清远万达店
+    city: 清远
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63199'
+    name: 青柠电竞江门新会店
+    city: 江门
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_chaoti_dongguan
+  name: 东莞潮缇电竞连锁（实景表）
+  brand: 潮缇电竞
+  city: 东莞
+  group_patterns:
+  - 潮缇电[竞竟]
+  stores:
+  - server_id: '50315'
+    mch_id: '50595'
+    name: 潮缇电竞-胜和路店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50596'
+    name: 潮缇电竞-簪花路店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50597'
+    name: 潮缇电竞-明苑店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50598'
+    name: 潮缇电竞-文华路店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50599'
+    name: 潮缇电竞-澳园店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50600'
+    name: 潮缇电竞-大金鼓店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50602'
+    name: 潮缇电竞-蛇口店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '53999'
+    name: 潮缇影咖
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '54069'
+    name: 潮缇电竞-33小镇店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '55890'
+    name: 潮缇电竞-市桥店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '57129'
+    name: 潮缇电竞-新塘店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '57500'
+    name: 潮缇电竞-东坑店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '59869'
+    name: 潮缇电竞-白云店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '61008'
+    name: 潮缇电竞-黄江店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '62257'
+    name: 潮缇电竞-布吉店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '62518'
+    name: 潮缇电竞-敏捷广场店
+    city: 广州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '62533'
+    name: 潮缇电竞-长安店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '65309'
+    name: 潮缇电竞-北流万达店
+    city: 玉林
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '67773'
+    name: 潮缇电竞-谢岗店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '68054'
+    name: 潮缇电竞-玉林店
+    city: 玉林
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '68367'
+    name: 潮缇电竞-防城天天店
+    city: 防城港
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '69479'
+    name: 潮缇电竞-西乡店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '69664'
+    name: 潮缇电竞-沙溪店
+    city: 中山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '73007'
+    name: 潮缇电竞-三街两巷店
+    city: 南宁
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '73025'
+    name: 潮缇电竞-世博店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '50603'
+    name: 潮缇电竞-清溪店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '73729'
+    name: 潮缇电竞-旗云广场店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '50315'
+    mch_id: '73891'
+    name: 潮缇电竞-汇一城店
+    city: 东莞
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_feiyue_dalian
+  name: 大连飞跃电竞连锁（实景表·蜜菓/蜜果）
+  brand: 蜜菓电竞
+  city: 大连
+  group_patterns:
+  - 大连飞跃电[竞竟]
+  stores:
+  - server_id: '36294'
+    mch_id: '62330'
+    name: 蜜菓电竞火车站店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '73019'
+    name: 蜜菓电竞麦凯乐店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64315'
+    name: 蜜菓电竞泉水店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72121'
+    name: 蜜菓电竞八一路甄选店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66392'
+    name: 蜜菓网咖黑石礁店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59844'
+    name: 蜜菓网咖金州店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '73021'
+    name: 蜜菓电竞38广场店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59842'
+    name: 蜜果网咖友好店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59841'
+    name: 蜜果网咖南关岭店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '65852'
+    name: 蜜果网咖星猫店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59760'
+    name: 蜜果网咖旅顺店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '74217'
+    name: 蜜菓电竞大连旗舰店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '74387'
+    name: 蜜菓电竞体育场店
+    city: 大连
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_shuangzixing_demo
+  name: 双子星所属连锁（示例·含单店群）
+  brand: ''
+  city: ''
+  group_patterns:
+  - 双子星电竞
+  stores:
+  - server_id: '49742'
+    mch_id: '71356'
+    name: 双子星电竞
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '49742'
+    mch_id: '71357'
+    name: 双子星电竞二店
+    city: ''
+    aliases:
+    - 二店
+    enabled: true
+    is_online: true
+- id: chain_kuyu_xian
+  name: 西安酷娱电竞连锁（实景表）
+  brand: 酷娱电竞
+  city: 西安
+  group_patterns:
+  - 酷娱电[竞竟]
+  - 西安酷娱
+  stores:
+  - server_id: '56136'
+    mch_id: '56136'
+    name: 酷娱电竞
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '58898'
+    name: 唐猫电竞（科技路店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '66502'
+    name: 唐猫电竞（曲江北池头店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '56590'
+    name: 向日葵电竞（梵魔店）
+    city: 西安
+    aliases:
+    - 向日葵梵魔店
+    - 梵魔店
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '60234'
+    name: 向日葵电竞（太奥店）
+    city: 西安
+    aliases:
+    - 向日葵太奥店
+    - 太奥店
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '69317'
+    name: 向日葵电竞（辛家庙店）
+    city: 西安
+    aliases:
+    - 向日葵辛家庙店
+    - 辛家庙店
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '72659'
+    name: 兰博电子竞技馆
+    city: 咸阳
+    aliases:
+    - 兰博电竞
+    - 兰博
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '70897'
+    name: 知柚电竞
+    city: 西安
+    aliases:
+    - 知柚电竞
+    - 知柚
+    enabled: true
+    is_online: true
+- id: chain_timo_xinjiang
+  name: 新疆提莫电竞连锁（实景表）
+  brand: 提莫电竞
+  city: 石河子
+  group_patterns:
+  - 提莫电[竞竟]
+  - 新疆提莫
+  stores:
+  - server_id: '31816'
+    mch_id: '72153'
+    name: 提莫电竞（幸福路店）
+    city: 新疆 石河子 老街街道
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '72151'
+    name: 提莫电竞（名城店）
+    city: 新疆 石河子 东城街道
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '72149'
+    name: 提莫电竞（北新佳境店）
+    city: 新疆 石河子 东城街道
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_zhiying_xinjiang
+  name: 新疆智盈电竞连锁（实景表）
+  brand: 智盈电竞
+  city: 伊犁
+  group_patterns:
+  - 智盈电[竞竟]
+  - 新[疆霾]智盈
+  stores:
+  - server_id: '56136'
+    mch_id: '57118'
+    name: 智盈电竞
+    city: 新疆 伊犁 伊宁市
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '65150'
+    name: 伊犁昭苏刀锋电竞
+    city: 新疆 伊犁 昭苏
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '65765'
+    name: 致远网吧-智盈电竞
+    city: 新疆 乌鲁木齐 天山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67201'
+    name: 刀锋电竞馆
+    city: 新疆 伊犁 伊宁市
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '70619'
+    name: 智盈电竞云
+    city: 新疆 乌鲁木齐 头屯河
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '72219'
+    name: 刀锋电竞馆
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '72221'
+    name: 伊犁刀锋电竞馆第二分店
+    city: 新疆 伊犁 伊宁市
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64930'
+    name: 英吉沙县新时空电竞网咖
+    city: 喀什
+    aliases:
+    - 英吉沙新时空
+    - 新时空电竞
+    - 新时空
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '68636'
+    name: 壹佳网盟行动盒子电竞馆
+    city: 阿勒泰
+    aliases:
+    - 阿勒泰市壹佳行动盒子
+    - 阿勤泰市壹佳行动盒子
+    - 壹佳行动盒子
+    - 行动盒子
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '66054'
+    name: 喀什市泰坦电竞网咖
+    city: 喀什
+    aliases:
+    - 泰坦电竞
+    - 泰坦
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '71833'
+    name: 极光电竞
+    city: 石河子
+    aliases:
+    - 极光电竞-江北
+    - 极光
+    enabled: true
+    is_online: true
+- id: chain_qingchun_linyi
+  name: 山东临沂青春电竞连锁（实景表）
+  brand: 青春电竞
+  city: 临沂
+  group_patterns:
+  - 青春电[竞竟]
+  - 临沂青春
+  stores:
+  - server_id: '36294'
+    mch_id: '58312'
+    name: 青春电竞
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '45287'
+    mch_id: '58473'
+    name: 青春电竞
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58816'
+    name: 青春电竞
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58817'
+    name: 青春电竞
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58823'
+    name: 青春电竞东方店
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58821'
+    name: 青春电竞特斯拉店
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '60903'
+    name: 青春电竞肥猫店
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_bantang_mianyang
+  name: 绵阳半糖电竞连锁（实景表）
+  brand: 半糖电竞
+  city: 绵阳
+  group_patterns:
+  - 半糖电[竞竟]
+  - 绵阳半糖
+  stores:
+  - server_id: '24819'
+    mch_id: '62904'
+    name: 半糖电竞
+    city: ''
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '62905'
+    name: 半糖电竞-天骄旗舰店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67562'
+    name: 半糖电竞哈雷店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67565'
+    name: 半糖电竞腾讯店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67560'
+    name: 半糖电竞羽彩店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67564'
+    name: 半糖电竞王子店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67566'
+    name: '[学校店]半糖电竞天骄店'
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67779'
+    name: 半糖电竞蝰蛇店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '67561'
+    name: 半糖电竞南河店
+    city: 四川 绵阳 涪城
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_shuangzixing
+  name: 双子星电竞（实景表）
+  brand: 双子星电竞
+  city: 临沂
+  group_patterns:
+  - 双子星电[竞竟]
+  stores:
+  - server_id: '49742'
+    mch_id: '71356'
+    name: 双子星电竞
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_mochao
+  name: 魔潮电竞连锁（实景表）
+  brand: 魔潮电竞
+  city: ''
+  group_patterns:
+  - 魔潮电[竞竟]
+  stores:
+  - server_id: '49742'
+    mch_id: '63002'
+    name: 魔潮电竞
+    city: 山东 临沂 兰山
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_haidao_xian
+  name: 西安海盗电竞连锁（实景表）
+  brand: 海盗电竞
+  city: 西安
+  group_patterns:
+  - 海盗电[竞竟]
+  - 西安海盗
+  stores:
+  - server_id: '56136'
+    mch_id: '61310'
+    name: 海盗电竞（烛龙店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64390'
+    name: 海盗电竞（阎良缤纷城店）
+    city: 陕西 西安 阎良
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64422'
+    name: 海盗电竞（长乐店）
+    city: 陕西 西安 碑林
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64901'
+    name: 海盗电竞（阎良梦想城店）
+    city: 陕西 西安 阎良
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67450'
+    name: 海盗电竞（铜川店）
+    city: 陕西 铜川 耀州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '69266'
+    name: 海盗电竞（未央店）
+    city: 陕西 西安 未央
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '68964'
+    name: 海盗电竞（长乐店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '71427'
+    name: 海盗电竞（西影路店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '70495'
+    name: 海盗电竞（鱼化店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '69274'
+    name: 海盗电竞（铜川店）
+    city: 陕西 铜川 王益
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '69270'
+    name: 海盗电竞（万科店）
+    city: 陕西 西安 长安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '71658'
+    name: 海盗电竞（如园店）
+    city: 陕西 西安 长安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '74137'
+    name: 海盗电竞（东等驾坡店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_jushang_guangzhou
+  name: 广州桔上电竞连锁（实景表）
+  brand: 桔上电竞
+  city: 广州
+  group_patterns:
+  - 桔上电[竞竟]
+  - 广州桔上
+  stores:
+  - server_id: '36294'
+    mch_id: '50690'
+    name: 桔上电竞
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '54029'
+    name: 桔上电竞超时风店
+    city: 广东 广州 天河
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58596'
+    name: 桔上电竞虹虹店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64497'
+    name: 桔上电竞昌大昌店
+    city: 广东 江门 台山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66784'
+    name: 桔上电竞敏捷广场店
+    city: 广东 肇庆 端州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70927'
+    name: 桔上电竞优快店
+    city: 广东 佛山 顺德
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64941'
+    name: 桔上电竞新都汇店
+    city: 广东 佛山 顺德
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67545'
+    name: 广东桔上电竞鹤山店
+    city: 广东 江门 鹤山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69439'
+    name: 桔上电竞茂名东荟城店
+    city: 广东 茂名 茂南
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '54248'
+    name: 桔上电竞森情店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '67546'
+    name: 桔上电竞盛会店
+    city: 广东 广州 荔湾
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59532'
+    name: 桔上电竞金桔上店
+    city: 广东 佛山 南海
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68425'
+    name: 桔上电竞万源店
+    city: 广东 江门 蓬江
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '66403'
+    name: 桔上电竞美林广场店
+    city: 广东 清远 清新
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68658'
+    name: 桔上电竞连州店
+    city: 广东 清远 连州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '63940'
+    name: 桔上电竞狮山店
+    city: 广东 佛山 南海
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '69491'
+    name: 桔上电竞敏捷二店
+    city: 广东 肇庆 端州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '54294'
+    name: 桔上电竞顺盈时代广场店
+    city: 广东 清远 清城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '62461'
+    name: 桔上电竞蓬江万达店
+    city: 广东 江门 蓬江
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '50693'
+    name: 桔上电竞银点店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59534'
+    name: 桔上电竞酷沃店
+    city: 广东 江门 开平
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '64018'
+    name: 桔上电竞城市花园店
+    city: 广东 清远 清城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '56161'
+    name: 桔上电竞百特店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '50692'
+    name: 桔上电竞东讯店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72821'
+    name: 桔上电竞湛江国贸店
+    city: 广东 湛江 霞山
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58657'
+    name: 桔上电竞祖庙店
+    city: 广东 佛山 禅城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '50691'
+    name: 桔上电竞榕树下店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '57972'
+    name: 桔上电竞开平店
+    city: 广东 江门 开平
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '68510'
+    name: 桔上电竞万悦天地店
+    city: 广东 佛山 高明
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '72147'
+    name: 桔上电竞阳江东汇城店
+    city: 广东 阳江 江城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '70733'
+    name: 桔上电竞肇庆印象汇店
+    city: 广东 肇庆 端州
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '54952'
+    name: 桔上电竞洪盛店
+    city: 广东 广州 白云
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '74319'
+    name: 桔上电竞罗定店
+    city: 广东 云浮 罗定
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_pugongying_xian
+  name: 西安四季蒲公英电竞连锁（实景表）
+  brand: 蒲公英电竞
+  city: 西安
+  group_patterns:
+  - 蒲公英
+  - 四季蒲公英
+  stores:
+  - server_id: '24819'
+    mch_id: '55203'
+    name: 蒲公英电竞
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '63922'
+    name: 蒲公英桌球（公园南路店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '55657'
+    name: 蒲公英电竞（秋和店）
+    city: 陕西 西安 未央
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '58750'
+    name: 蒲公英电竞（凤一店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '57935'
+    name: 蒲公英电竞（明光路店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '55643'
+    name: 蒲公英电竞（公园南路店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '59381'
+    name: 蒲公英电竞（矿山店）
+    city: 陕西 西安 灞桥
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '62991'
+    name: 蒲公英电竞（捷瑞大厦店）
+    city: 陕西 西安 莲湖
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '61946'
+    name: 蒲公英电竞（凤三店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '55702'
+    name: 蒲公英电竞（凤八店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '58133'
+    name: 蒲公英电竞（顶点店）
+    city: 陕西 西安 长安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '61707'
+    name: 蒲公英电竞（汉都新苑店）
+    city: 陕西 西安 未央
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '66675'
+    name: 蒲公英电竞（体院店）
+    city: 陕西 西安 碑林
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '65555'
+    name: 蒲公英电竞（航天城店）
+    city: 陕西 西安 长安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '60171'
+    name: 蒲公英电竞（高新店）
+    city: 陕西 西安 雁塔
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '62829'
+    name: 蒲公英电竞（丰禾万达店）
+    city: 陕西 西安 莲湖
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '58235'
+    name: 蒲公英电竞（虎牙店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '68148'
+    name: 四季蒲公英电竞连锁汉都新苑店
+    city: 陕西 西安 未央
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '55610'
+    name: 蒲公英电竞（百寰店）
+    city: 陕西 西安 未央
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '55385'
+    name: 蒲公英电竞（北辰店）
+    city: 陕西 西安 新城
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '71416'
+    name: 蒲公英电竞(曹家庙店)
+    city: 陕西 西安 未央
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_shanshui_qingdao
+  name: 青岛山水电竞（实景表）
+  brand: 山水电竞
+  city: 青岛
+  group_patterns:
+  - 青岛山水电[竞竟]
+  - 山水电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '70307'
+    name: 青岛山水电竞
+    city: 山东 青岛 黄岛
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_fengsheng_jinan
+  name: 济南丰盛电竞（实景表）
+  brand: 丰盛电竞
+  city: 济南
+  group_patterns:
+  - 济南丰盛
+  - 丰盛电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '68012'
+    name: 丰盛电竞银座店
+    city: 济南
+    aliases:
+    - 银座店
+    - 银座
+    - 丰盛银座
+    enabled: true
+    is_online: true
+- id: chain_qiyu_baoji
+  name: 陕西宝鸡七鱼电竞连锁（实景表）
+  brand: 七鱼电竞
+  city: 宝鸡
+  group_patterns:
+  - 宝鸡七鱼
+  - 七鱼电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '65277'
+    name: 七鱼电竞中心
+    city: 宝鸡
+    aliases:
+    - 七鱼中心
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65618'
+    name: 七鱼电竞（万达店）
+    city: 宝鸡
+    aliases:
+    - 七鱼万达店
+    - 万达店
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65285'
+    name: 七鱼电竞（高新店）
+    city: 宝鸡
+    aliases:
+    - 七鱼高新店
+    - 高新店
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65841'
+    name: 七鱼电竞中心（新福园店）
+    city: 宝鸡
+    aliases:
+    - 新福园店
+    - 新福园
+    enabled: true
+    is_online: true
+  - server_id: '24819'
+    mch_id: '61807'
+    name: 电先生竞小姐（七鱼电竞）
+    city: 宝鸡
+    aliases:
+    - 电先生竞小姐
+    enabled: true
+    is_online: true
+- id: chain_yunduan_shandong
+  name: 山东云端电竞连锁（实景表）
+  brand: 云端电竞
+  city: 聊城
+  group_patterns:
+  - 山东云端电[竞竟]
+  - 云端电竞大学城
+  stores:
+  - server_id: '48589'
+    mch_id: '59379'
+    name: 云端电竞大学城店
+    city: 聊城
+    aliases:
+    - 云端大学城店
+    - 大学城店
+    - 云岗电竞大学城店
+    enabled: true
+    is_online: true
+  - server_id: '48589'
+    mch_id: '61843'
+    name: 云端电竞阳谷店
+    city: 聊城
+    aliases:
+    - 阳谷店
+    enabled: true
+    is_online: true
+- id: chain_molong_lanling
+  name: 山东兰陵魔龙电竞连锁（实景表）
+  brand: 魔龙电竞
+  city: 临沂
+  group_patterns:
+  - 兰陵魔龙
+  - 魔龙电[竞竟]
+  stores:
+  - server_id: '48188'
+    mch_id: '58798'
+    name: 魔龙电竞—银河店
+    city: 临沂
+    aliases:
+    - 银河店
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '62639'
+    name: 魔龙电竞卫龙店
+    city: 临沂
+    aliases:
+    - 卫龙店
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '58800'
+    name: 魔龙电竞—糖果店
+    city: 临沂
+    aliases:
+    - 糖果店
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '66079'
+    name: 魔龙电竞西成店
+    city: 临沂
+    aliases:
+    - 西成店
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '58797'
+    name: 魔龙电竞—城北店
+    city: 临沂
+    aliases:
+    - 城北店
+    - 城北
+    enabled: true
+    is_online: true
+- id: chain_feifan
+  name: 非凡电竞连锁（实景表）
+  brand: 非凡电竞
+  city: ''
+  group_patterns:
+  - 非凡电[竞竟]
+  stores:
+  - server_id: '49742'
+    mch_id: '59131'
+    name: 非凡电竞
+    city: 临沂
+    aliases:
+    - 非凡网吧
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '71245'
+    name: 非凡电竞-崂山风景区店
+    city: 青岛
+    aliases:
+    - 崂山风景区店
+    - 崂山店
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '68162'
+    name: 非凡电竞-万象汇店
+    city: 青岛
+    aliases:
+    - 万象汇店
+    enabled: true
+    is_online: true
+- id: chain_jiuwu_xinjiang
+  name: 新疆玖伍电竞连锁（实景表）
+  brand: 玖伍电竞
+  city: 喀什
+  group_patterns:
+  - 玖伍电[竞竟]
+  - 新疆玖伍
+  stores:
+  - server_id: '56136'
+    mch_id: '64150'
+    name: 玖伍电竞-畅游电竞（二号小区店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64152'
+    name: 玖伍电竞-魔都电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64156'
+    name: 玖伍电竞-鲨鱼电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64158'
+    name: 玖伍电竞-新星网络时空
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64162'
+    name: 玖伍电竞-云游电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '64651'
+    name: 玖伍电竞-阿里巴巴店
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '66981'
+    name: 玖伍电竞-一网亦家电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67251'
+    name: 玖伍电竞-畅游电竞（克孜都维路店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67379'
+    name: 玖伍电竞-小蚂蚁电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67380'
+    name: 玖伍电竞-趣尚电竞馆
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67381'
+    name: 玖伍电竞-哆啦电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67441'
+    name: 玖伍电竞-科影电竞
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67443'
+    name: 玖伍电竞-畅游电竞（美食街店）
+    city: 喀什
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_toushe_shandong
+  name: 山东头蛇电竞连锁（实景表）
+  brand: 头蛇电竞
+  city: 临沂
+  group_patterns:
+  - 头蛇电[竞竟]
+  - 山东头蛇
+  stores:
+  - server_id: '31816'
+    mch_id: '56360'
+    name: 头蛇电竞
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65958'
+    name: 头蛇电竞（枣庄旗舰店）
+    city: 枣庄
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '65176'
+    name: 头蛇电竞（大学城店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '56487'
+    name: 头蛇电竞（生肖店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '67059'
+    name: 头蛇电竞（北城旗舰店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '60262'
+    name: 头蛇电竞（开心店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '56486'
+    name: 头蛇电竞（和谐店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '56485'
+    name: 头蛇电竞（橙猫店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '58295'
+    name: 头蛇电竞（黑马店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '68431'
+    name: 头蛇电竞（西城店）
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_xingfumao_qingdao
+  name: 青岛幸孚猫电竞（实景表）
+  brand: 幸孚猫电竞
+  city: 青岛
+  group_patterns:
+  - 幸孚猫电[竞竟]
+  - 幸福猫电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '72207'
+    name: 幸孚猫电竞
+    city: 青岛
+    aliases:
+    - 青岛幸孚猫
+    enabled: true
+    is_online: true
+- id: chain_chengzi_shenzhen
+  name: 深圳橙子电竞连锁（实景表）
+  brand: 橙子电竞
+  city: 深圳
+  group_patterns:
+  - 橙子电[竞竟]
+  - 深圳橙子
+  stores:
+  - server_id: '36294'
+    mch_id: '65813'
+    name: 橙子电竞桥头店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '66825'
+    name: 橙子电竞南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '67056'
+    name: 橙子电竞岗厦店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '67074'
+    name: 橙子电竞珠光店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '67195'
+    name: 橙子电竞松坪山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '69451'
+    name: 深圳橙子电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '69452'
+    name: 深圳橙子电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70049'
+    name: 广东橙子电竞南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70403'
+    name: 橙子电竞灵芝店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70189'
+    name: 橙子电竞（深圳南山后海地铁站店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70647'
+    name: 橙子电竞设计师公寓南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70050'
+    name: 深圳橙子电竞南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70190'
+    name: 橙子电竞布吉店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '71684'
+    name: 橙子电竞前海世贸店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70117'
+    name: 橙子电竞碧海湾店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70041'
+    name: 橙子电竞石岩创维店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70075'
+    name: 橙子电竞南油店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70135'
+    name: 广东橙子电竞珠光店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70009'
+    name: 橙子电竞（桥头店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70194'
+    name: 橙子电竞岗厦店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '36294'
+    mch_id: '70133'
+    name: 广东橙子电竞松坪山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: null
+  - server_id: '73703'
+    mch_id: '70075'
+    name: 橙子电竞南油店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '66825'
+    name: 橙子电竞南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '67056'
+    name: 橙子电竞福田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '67074'
+    name: 橙子电竞珠光店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '67195'
+    name: 橙子电竞松坪山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '69452'
+    name: 深圳橙子电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '69526'
+    name: 橙子电竞坂田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70009'
+    name: 橙子电竞（桥头店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70041'
+    name: 橙子电竞石岩创维店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70049'
+    name: 广东橙子电竞南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70050'
+    name: 深圳橙子电竞南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70076'
+    name: 橙子电竞坂田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70077'
+    name: 广东橙子电竞坂田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70116'
+    name: 橙子电竞坪洲店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70117'
+    name: 橙子电竞碧海湾店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70132'
+    name: 橙子电竞松坪山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70133'
+    name: 广东橙子电竞松坪山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70134'
+    name: 橙子电竞珠光店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70135'
+    name: 广东橙子电竞珠光店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70138'
+    name: 橙子电竞松岗地铁站店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70189'
+    name: 橙子电竞（深圳南山后海地铁站店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70190'
+    name: 橙子电竞布吉店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70193'
+    name: 橙子电竞福田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70194'
+    name: 橙子电竞岗厦店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70195'
+    name: 橙子电竞彩德城店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70403'
+    name: 橙子电竞灵芝店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70537'
+    name: 橙子电竞泰宁店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70647'
+    name: 橙子电竞设计师公寓南山店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '70821'
+    name: 橙子电竞（西乡地铁站店）
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '73703'
+    mch_id: '71684'
+    name: 橙子电竞前海世贸店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_sanfeng_xian
+  name: 西安三疯电竞连锁（实景表）
+  brand: 三疯电竞
+  city: 西安
+  group_patterns:
+  - 三疯电[竞竟]
+  - 西安三疯
+  stores:
+  - server_id: '58968'
+    mch_id: '58974'
+    name: 三疯电竞（水香路店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '58975'
+    name: 三疯电竞(三桥店)
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '59170'
+    name: 三疯电竞(田家湾店)
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '59194'
+    name: 三疯电竞(席王店)
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '59803'
+    name: 三疯电竞凤六店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '62816'
+    name: 三疯电竞（立方店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '63001'
+    name: 三疯电竞（大明宫店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '69379'
+    name: 三疯电竞科技路店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '69652'
+    name: 三疯电竞（沣东自贸园店）
+    city: 西安
+    aliases:
+    - 沣东店
+    - 洋东店
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '70341'
+    name: 三疯电竞航天新城店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '72625'
+    name: 三疯电竞（交大兴庆宫店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '73051'
+    name: 三疯电竞（白鹿原大学城店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '73495'
+    name: 三疯电竞（沁水路至臻店）
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '58968'
+    mch_id: '74209'
+    name: 三疯电竞邮电大学店
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_xone_qingdao
+  name: 青岛Xone电竞连锁（实景表）
+  brand: X-one电竞
+  city: 青岛
+  group_patterns:
+  - X-?one电[竞竟]
+  - 青岛X-?one
+  stores:
+  - server_id: '48188'
+    mch_id: '67554'
+    name: X-one电竞
+    city: 青岛
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '67882'
+    name: x-one电竞长江UP店
+    city: 青岛
+    aliases:
+    - 长江UP店
+    - 长江UP
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '72825'
+    name: X-one电竞尚嘉中心店
+    city: 青岛
+    aliases:
+    - 尚嘉中心
+    - X-one尚嘉中心
+    - X-0ne尚嘉中心
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '69687'
+    name: x-one电竞吾悦店
+    city: 青岛
+    aliases:
+    - 吾悦店
+    enabled: true
+    is_online: true
+  - server_id: '65932'
+    mch_id: '72775'
+    name: X-one电竞（融创茂店）
+    city: 青岛
+    aliases:
+    - 融创茂店
+    enabled: true
+    is_online: true
+- id: chain_ji_xian
+  name: 西安极电竞（实景表）
+  brand: 极电竞
+  city: 西安
+  group_patterns:
+  - 西安【?极电[竞竟]
+  - 【极电[竞竟]】
+  stores:
+  - server_id: '24819'
+    mch_id: '73461'
+    name: EXTREME·极电竞
+    city: 西安
+    aliases:
+    - 极电竞
+    enabled: true
+    is_online: true
+  - server_id: '46593'
+    mch_id: '64436'
+    name: 极电竞
+    city: 西安
+    aliases: []
+    enabled: true
+    is_online: null
+- id: chain_qingwang_shenzhen
+  name: 深圳轻网联盟（实景表）
+  brand: 轻网联盟
+  city: 深圳
+  group_patterns:
+  - 轻网联盟
+  - 深圳轻网
+  stores:
+  - server_id: '36294'
+    mch_id: '36384'
+    name: 轻网联盟八戒电竞福永店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36407'
+    name: 轻网联盟八戒电竞集信店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36463'
+    name: 轻网联盟风云战线红星店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36474'
+    name: 轻网联盟风云战线洪湖店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36475'
+    name: 轻网联盟海洋舰飞鸿运店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36476'
+    name: 轻网联盟海洋舰众联店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36507'
+    name: 轻网联盟星光网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36512'
+    name: 轻网联盟夜光网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36592'
+    name: 轻网联盟八戒电竞总部店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36594'
+    name: 轻网联盟风云战线鸿燕店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36598'
+    name: 轻网联盟如意人网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36600'
+    name: 轻网联盟蘑菇网咖蜜湖店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '36638'
+    name: 轻网联盟蘑菇网咖梅林店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '38488'
+    name: 轻网联盟上古瀚盟网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '38777'
+    name: 轻网联盟八戒电竞观澜店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '38786'
+    name: 轻网联盟风云战线网咖黄田店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '40057'
+    name: 轻网联盟燕川蜘蛛店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '40058'
+    name: 轻网联盟无限空间店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '40078'
+    name: 轻网联盟聚天下网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '40079'
+    name: 轻网联盟寻知音网咖洪泰店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '40643'
+    name: 轻网联盟棒棒堂立业店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '40644'
+    name: 轻网联盟七号网咖上南店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '41358'
+    name: 轻网联盟风云战线北部店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '41359'
+    name: 轻网联盟快网网咖红湖店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '42126'
+    name: 轻网联盟棒棒堂畅游店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '44257'
+    name: 轻网联盟松岗旗舰店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '44386'
+    name: 轻网联盟东莞难忘网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '46659'
+    name: 轻网联盟天兴网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '46895'
+    name: 轻网联盟七号网咖布吉店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '47125'
+    name: 轻网联盟源生盛西部店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '49267'
+    name: 轻网联盟中麒电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '49362'
+    name: 轻网联盟网阁网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '49870'
+    name: 轻网联盟飞宇电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '51775'
+    name: 轻网联盟网鸿网咖
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '54622'
+    name: 轻网联盟光速电竞福永店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '55134'
+    name: 轻网网咖旗舰店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '56202'
+    name: 轻网联盟光速电竞固戍店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58173'
+    name: 轻网联盟君临电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '58592'
+    name: 轻网电竞松岗店
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '59537'
+    name: 轻网遇电竞
+    city: 深圳
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '36294'
+    mch_id: '62995'
+    name: 时代电竞
+    city: 深圳
+    aliases:
+    - 时代网吧白石龙店
+    - 时代网吧
+    enabled: true
+    is_online: true
+- id: chain_ezu_anhui
+  name: 安徽E族电竞连锁（实景表）
+  brand: E族网络
+  city: 滁州
+  group_patterns:
+  - 安徽E?族电[竞竟]
+  - E族电[竞竟]
+  stores:
+  - server_id: '48589'
+    mch_id: '57518'
+    name: E族网络-(EZ电竞馆)
+    city: 滁州
+    aliases:
+    - EZ电竞馆
+    - EZ
+    enabled: true
+    is_online: true
+  - server_id: '48589'
+    mch_id: '57520'
+    name: E族网络-(河马电竞馆)
+    city: 滁州
+    aliases:
+    - 河马电竞馆
+    - 河马
+    enabled: true
+    is_online: true
+  - server_id: '48589'
+    mch_id: '57521'
+    name: E族网络-(考拉电竞馆)
+    city: 滁州
+    aliases:
+    - 考拉电竞馆
+    - 考拉
+    enabled: true
+    is_online: true
+  - server_id: '48589'
+    mch_id: '66567'
+    name: E族网络-(蜂鸟电竞馆)
+    city: 滁州
+    aliases:
+    - 蜂鸟电竞馆
+    - 蜂鸟
+    enabled: true
+    is_online: true
+  - server_id: '48589'
+    mch_id: '70108'
+    name: E族网络-(梦竞电竞馆)
+    city: 滁州
+    aliases:
+    - 梦竞电竞馆
+    - 梦竞
+    - 梦境
+    enabled: true
+    is_online: true
+- id: chain_six_qingdao
+  name: 青岛SIX电竞（实景表）
+  brand: SIX电竞
+  city: 青岛
+  group_patterns:
+  - SIX电[竞竟]
+  - Six电[竞竟]
+  stores:
+  - server_id: '48188'
+    mch_id: '64839'
+    name: Six电竞
+    city: 青岛
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '67058'
+    name: SIX O＇CLOCK（闽江路新店）
+    city: 青岛
+    aliases:
+    - SIX闽江二路新店
+    - 闽江二路新店
+    - 闽江路新店
+    enabled: true
+    is_online: true
+  - server_id: '48188'
+    mch_id: '65308'
+    name: SIX O＇CLOCK（闽江路店）
+    city: 青岛
+    aliases:
+    - 闽江路店
+    enabled: true
+    is_online: true
+- id: chain_mizi_xian
+  name: 西安米子电竞（实景表）
+  brand: 米子电竞
+  city: 西安
+  group_patterns:
+  - 米子电[竞竟]
+  - 西安米子
+  stores:
+  - server_id: '59966'
+    mch_id: '72395'
+    name: 米子电竞公园-小寨店
+    city: 西安
+    aliases:
+    - 小寨店
+    enabled: true
+    is_online: true
+  - server_id: '59966'
+    mch_id: '72393'
+    name: 米子电竞公园-钟楼店
+    city: 西安
+    aliases:
+    - 钟楼店
+    enabled: true
+    is_online: true
+- id: chain_dianfeng_akesu
+  name: 新疆阿克苏巅峰电竞（实景表）
+  brand: 巅峰电竞
+  city: 阿克苏
+  group_patterns:
+  - 阿克苏巅峰电[竞竟]
+  - 阿克苏巅峰
+  stores:
+  - server_id: '56136'
+    mch_id: '66974'
+    name: 新疆巅峰电竞
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '66982'
+    name: 巅峰电竞馆（石榴街店）
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '56136'
+    mch_id: '67285'
+    name: 巅峰电竞馆(步行街店)
+    city: 阿克苏
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_laisen
+  name: 莱森电竞（实景表）
+  brand: 莱森电竞
+  city: 临沂
+  group_patterns:
+  - 莱森电[竞竟]
+  stores:
+  - server_id: '49742'
+    mch_id: '56957'
+    name: 莱森电竞
+    city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true

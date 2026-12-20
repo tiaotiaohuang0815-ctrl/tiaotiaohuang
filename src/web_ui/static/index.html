@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WeCom Autopilot 可视化控制台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">W</div>
+        <div>
+          <div class="brand-title">WeCom Autopilot</div>
+          <div class="brand-sub" id="sidebarWecomMeta">企微 5.0.16 · visual_roi</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-tab="overview">
+          <span class="nav-icon">◎</span><span>总览与模拟沙盒</span>
+        </button>
+        <button class="nav-item" data-tab="reply">
+          <span class="nav-icon">✎</span><span>回复逻辑编排</span>
+        </button>
+        <button class="nav-item" data-tab="flows">
+          <span class="nav-icon">⚡</span><span>Web 操作流编排</span>
+        </button>
+        <button class="nav-item" data-tab="stores">
+          <span class="nav-icon">⌖</span><span>门店识别与别名</span>
+        </button>
+        <button class="nav-item" data-tab="whitelist">
+          <span class="nav-icon">⊞</span><span>白名单与企微区域</span>
+        </button>
+        <button class="nav-item" data-tab="providers">
+          <span class="nav-icon">◈</span><span>大模型 API 通道</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <span class="nav-icon">☰</span><span>人工处理与自动记忆</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill-row">
+          <span class="pill" id="sideShadowPill">影子模式</span>
+          <span class="pill pill-gray" id="sidePausePill">监听未启动</span>
+        </div>
+        <div class="status-pill-row">
+          <span class="pill pill-gray" id="sideLocalPill">本地模型: 检测中</span>
+        </div>
+        <button class="btn btn-primary btn-full btn-sm" id="sideListenerToggleBtn">启动影子监听</button>
+        <button class="btn btn-secondary btn-full btn-sm" id="sideLocalToggleBtn">关闭本地模型 / 释放显存</button>
+        <button class="btn btn-danger-outline btn-full" id="sidePauseBtn">紧急暂停</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">总览与模拟沙盒</h1>
+          <p class="subtitle" id="pageSubtitle">查看系统状态，随时模拟外部群/单聊消息测试当前回复逻辑与操作流</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary" id="btnRefresh">刷新</button>
+          <button class="btn btn-primary hidden" id="btnSaveTab">保存配置</button>
+        </div>
+      </header>
+
+      <div class="content-scroll">
+        <!-- TAB 1: Overview & Simulator -->
+        <section class="tab-panel active" id="tab-overview">
+          <div class="kpi-grid">
+            <div class="card kpi-card">
+              <div class="kpi-label">发送模式</div>
+              <div class="kpi-value-row">
+                <strong id="kpiShadowText">影子模式</strong>
+                <label class="switch">
+                  <input type="checkbox" id="toggleShadowMode" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="kpi-hint">开启影子模式时，仅记录拟回复与告警，不向企微真实发送</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label">已配置规则 / 操作流</div>
+              <div class="kpi-value" id="kpiCounts">-</div>
+              <div class="kpi-hint">外部群免 @我：<span id="kpiGroupNoAt">已启用</span></div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label">就绪大模型通道</div>
+              <div class="kpi-value" id="kpiReadyProviders">0</div>
+              <div class="kpi-hint" id="kpiProviderNames">暂未填入 API Key（可使用离线模拟）</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label">待人工 / 自动记忆</div>
+              <div class="kpi-value" id="kpiQueueStats">0 / 0</div>
+              <div class="kpi-hint" id="kpiMemoryHint">累计消息 0 · 写操作保护：<span id="kpiDryRunWrites">已开启</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>企微实时监听控制器（无打扰后台扫屏 · 绝不误发）</h2>
+                <p class="muted" id="listenerSafetyHint">影子试跑模式：后台静默识屏，不抢鼠标、不清除未读红点、不向企微发消息、也不操作银杏真实后台</p>
+              </div>
+              <div class="item-card-actions">
+                <button class="btn btn-primary btn-sm" id="btnStartShadowListener">启动影子试跑</button>
+                <button class="btn btn-secondary btn-sm" id="btnStartLiveListener">启动正式回复</button>
+                <button class="btn btn-secondary btn-sm" id="btnStopListener">停止监听</button>
+                <button class="btn btn-secondary btn-sm" id="btnRefreshListener">刷新日志</button>
+              </div>
+            </div>
+            <div class="status-pill-row mb-16" id="listenerStatusPills">
+              <span class="pill pill-gray">监听进程：检测中...</span>
+            </div>
+            <pre class="code-box" id="listenerLogTail" style="max-height:150px;overflow:auto;font-size:12px;">尚未启动企微监听进程，点击右上角「启动影子试跑」即可开始后台监控白名单群。</pre>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>实时消息联调沙盒</h2>
+                <p class="muted">不触碰真实企业微信窗口，直接检验外部群消息类型过滤、字段提取、Web 操作流和回复模板</p>
+              </div>
+              <div class="preset-group">
+                <button class="btn btn-chip" data-preset="combo_cancel_netfee">复合:核销4张50卷补200</button>
+                <button class="btn btn-chip" data-preset="combo_three_step">复合:补网费+发券+改等级</button>
+                <button class="btn btn-chip" data-preset="combo_points_netfee">复合:扣积分补网费</button>
+                <button class="btn btn-chip" data-preset="combo_cancel_reissue">复合:扣券再补券</button>
+                <button class="btn btn-chip" data-preset="netfee_add">图1:南岭汇佳补20</button>
+                <button class="btn btn-chip" data-preset="netfee_batch">图2:岭悦荟4人各补17</button>
+                <button class="btn btn-chip" data-preset="update_level_text">图3:正文螠蛇店改等级</button>
+                <button class="btn btn-chip" data-preset="single_store_reward">图5:单店双子星出红奖励20</button>
+                <button class="btn btn-chip" data-preset="netfee_deduct">扣网费</button>
+                <button class="btn btn-chip" data-preset="issue_coupon">发券</button>
+                <button class="btn btn-chip" data-preset="cancel_coupon">作废券</button>
+                <button class="btn btn-chip" data-preset="staff_ignore">同事通知(忽略)</button>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="form-stack">
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>会话名称</span>
+                    <input type="text" id="simSession" value="【VIP】【深圳BE电竞】售后群" />
+                  </label>
+                  <label class="field">
+                    <span>会话类型</span>
+                    <select id="simSessionType">
+                      <option value="group" selected>外部客户群 (group)</option>
+                      <option value="direct">外部客户单聊 (direct)</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="field-row-3">
+                  <label class="field">
+                    <span>发送人</span>
+                    <input type="text" id="simSender" value="BE电竞（南岭汇佳店）客服 @微信" />
+                  </label>
+                  <label class="field">
+                    <span>消息载体类型</span>
+                    <select id="simCarrier">
+                      <option value="auto" selected>自动识别</option>
+                      <option value="text">纯文本 (text)</option>
+                      <option value="image">图片截图 (image)</option>
+                      <option value="voice">语音 (voice)</option>
+                      <option value="file">文件 (file)</option>
+                      <option value="card">卡片链接 (card)</option>
+                      <option value="emoji">纯表情 (emoji)</option>
+                      <option value="system">系统通知 (system)</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>测试引擎</span>
+                    <select id="simMode">
+                      <option value="auto" selected>自动（无Key走离线规则）</option>
+                      <option value="offline_rule_test">离线规则模拟（不消耗API）</option>
+                      <option value="live_llm">真实大模型 API</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="field">
+                  <span>客户发送内容</span>
+                  <textarea id="simText" rows="4" placeholder="输入一条模拟客户消息...">28535195补20停车费</textarea>
+                </label>
+                <div class="inline-actions">
+                  <label class="check-inline">
+                    <input type="checkbox" id="simSaveDb" />
+                    <span>写入 SQLite 日志（用于测试日志与待人工面板）</span>
+                  </label>
+                  <button class="btn btn-primary" id="btnRunSim">运行模拟</button>
+                </div>
+              </div>
+
+              <div class="result-panel" id="simResultBox">
+                <div class="empty-state">点击左侧“运行模拟”查看完整的分类、操作流与回复结果</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: Reply Logic Studio -->
+        <section class="tab-panel" id="tab-reply">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>1. 外部群消息类型识别 & 安全阈值</h2>
+                <p class="muted">配置不同消息载体的处理方式（无需 @我），以及静默忽略词和敏感转人工词</p>
+              </div>
+            </div>
+
+            <div class="field-row-3">
+              <label class="check-card">
+                <input type="checkbox" id="rlRequireAtMe" />
+                <div>
+                  <strong>外部群必须 @我 才触发</strong>
+                  <div class="muted small">推荐关闭：通过消息类型与业务内容自动判断是否需要回复</div>
+                </div>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="rlMaskPii" />
+                <div>
+                  <strong>云端 API 敏感信息脱敏</strong>
+                  <div class="muted small">发送给云端前将手机号/身份证/邮箱替换成占位符，回复时自动还原</div>
+                </div>
+              </label>
+              <div class="field">
+                <span>最低自动处理置信度：<strong id="rlMinConfVal">0.70</strong></span>
+                <input type="range" id="rlMinConf" min="0.40" max="0.95" step="0.05" value="0.70" />
+                <div class="muted small">低于此置信度自动转人工，不瞎回</div>
+              </div>
+            </div>
+
+            <h3 class="section-sub">消息载体类型处理策略</h3>
+            <div class="carrier-grid" id="carrierPolicyGrid"></div>
+
+            <div class="two-col mt-16">
+              <div>
+                <h3 class="section-sub">外部群静默忽略短语（不消耗 API）</h3>
+                <div class="tag-input-row">
+                  <input type="text" id="inputIgnorePhrase" placeholder="输入短语如：收到、辛苦了，回车添加" />
+                  <button class="btn btn-secondary" id="btnAddIgnorePhrase">添加</button>
+                </div>
+                <div class="tag-list" id="ignorePhraseTags"></div>
+              </div>
+              <div>
+                <h3 class="section-sub">敏感词（命中直接告警转人工）</h3>
+                <div class="tag-input-row">
+                  <input type="text" id="inputSensitiveKw" placeholder="输入敏感词如：投诉、退款，回车添加" />
+                  <button class="btn btn-secondary" id="btnAddSensitiveKw">添加</button>
+                </div>
+                <div class="tag-list" id="sensitiveKwTags"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>2. 业务意图与回复规则</h2>
+                <p class="muted">为不同客户诉求绑定对应的 Web 操作流与回复话术（规则触发说明会自动注入大模型提示词）</p>
+              </div>
+              <button class="btn btn-primary" id="btnAddReplyRule">+ 新增回复规则</button>
+            </div>
+            <div id="replyRulesContainer" class="stack-12"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>3. 全局回复人设与系统兜底模板</h2>
+                <p class="muted">当客户缺少必填信息、工具查询波动或采用 AI 润色模式时生效</p>
+              </div>
+            </div>
+            <div class="form-stack">
+              <label class="field">
+                <span>全局回复语气 / 约束提示词</span>
+                <textarea id="rlTonePrompt" rows="2"></textarea>
+              </label>
+              <div class="field-row-3">
+                <label class="field">
+                  <span>缺少必填字段追问模板（可用 {missing_fields_text}）</span>
+                  <textarea id="tplMissingFields" rows="2"></textarea>
+                </label>
+                <label class="field">
+                  <span>动作执行失败兜底模板</span>
+                  <textarea id="tplActionFailed" rows="2"></textarea>
+                </label>
+                <label class="field">
+                  <span>默认兜底模板（可用 {summary}）</span>
+                  <textarea id="tplDefaultReply" rows="2"></textarea>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Web Action Flow Builder -->
+        <section class="tab-panel" id="tab-flows">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Playwright 浏览器全局保护设置</h2>
+                <p class="muted">首次人工登录保存至 browser_profile 即可复用登录态；影子试跑默认不操作真实银杏后台，写操作默认提交前拦截</p>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnOpenYinxingLogin">打开浏览器登录银杏（保存登录态）</button>
+            </div>
+            <div class="field-row-2 mb-16">
+              <label class="field">
+                <span>银杏网页版基址（所有操作流用 {{base_url}} 引用）</span>
+                <input type="text" id="waBaseUrl" value="http://8.156.41.136:8445" placeholder="http://8.156.41.136:8445" />
+              </label>
+              <label class="field">
+                <span>登录失效 URL 关键词（逗号分隔）</span>
+                <input type="text" id="waLoginKeywords" value="login,signin,passport,sso" />
+              </label>
+            </div>
+            <div class="field-row-4">
+              <label class="check-card">
+                <input type="checkbox" id="waShadowSkipBrowser" checked />
+                <div>
+                  <strong>影子试跑不操作银杏后台</strong>
+                  <div class="muted small">影子模式下仅模拟推演门店/参数，不弹浏览器、不发真实后台请求</div>
+                </div>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="waDryRunWrites" />
+                <div>
+                  <strong>写操作提交前暂停 (dry_run_writes)</strong>
+                  <div class="muted small">即使联调真实页面，遇到“最终提交”按钮也先截图刹车</div>
+                </div>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="waHeadless" />
+                <div>
+                  <strong>无头浏览器后台运行 (headless)</strong>
+                  <div class="muted small">首次扫码登录时请关闭此项</div>
+                </div>
+              </label>
+              <label class="field">
+                <span>单步超时 (ms)</span>
+                <input type="number" id="waTimeoutMs" min="3000" step="1000" value="20000" />
+              </label>
+            </div>
+          </div>
+
+          <div class="flow-workbench">
+            <div class="card flow-sidebar-card">
+              <div class="card-header compact">
+                <h3>操作流列表</h3>
+                <button class="btn btn-primary btn-sm" id="btnNewFlow">+ 新建</button>
+              </div>
+              <div id="flowList" class="flow-list"></div>
+              <div class="builtin-box">
+                <div class="muted small">内置参考动作（只读）：</div>
+                <div id="builtinActionTags" class="tag-list mt-8"></div>
+              </div>
+            </div>
+
+            <div class="card flow-editor-card" id="flowEditorPanel">
+              <div class="empty-state">请选择左侧一个操作流，或点击“+ 新建”创建你的 Web 端业务操作流程</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3.5: Store Catalog, Aliases & Disambiguation -->
+        <section class="tab-panel" id="tab-stores">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>1. 连锁门店清单管理（群绑定连锁范围 → 封闭模糊匹配出精确商户ID）</h2>
+                <p class="muted">将每个企微群（含连锁大群与单独拉的单店群）绑定到其所属连锁的门店清单，取消勾选离线老商户，支持 CSV/Excel/JSON 导入导出及从银杏一键拉取</p>
+              </div>
+            </div>
+            <div class="field-row-4 mb-16">
+              <label class="field">
+                <span>本地模糊匹配最低接受分：<strong id="catMinScoreVal">0.62</strong></span>
+                <input type="range" id="catMinScore" min="0.35" max="0.95" step="0.02" value="0.62" />
+              </label>
+              <label class="field">
+                <span>前两名最小领先分差：<strong id="catMarginVal">0.12</strong></span>
+                <input type="range" id="catMargin" min="0.02" max="0.35" step="0.02" value="0.12" />
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="catPreferActiveSrv" />
+                <div>
+                  <strong>跨服迁移优先活跃主服</strong>
+                  <div class="muted small">同连锁跨多服时，优先在线门店最多的服务器与在线门店</div>
+                </div>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="catUseLlmTie" />
+                <div>
+                  <strong>分差接近时大模型封闭单选</strong>
+                  <div class="muted small">仅从当前连锁清单选 mch_id，仍不确定转人工</div>
+                </div>
+              </label>
+            </div>
+
+            <div class="flow-workbench">
+              <div class="card flow-sidebar-card" style="padding:12px;">
+                <div class="card-header compact">
+                  <h3>连锁清单</h3>
+                  <button class="btn btn-primary btn-sm" id="btnNewChain">+ 新建</button>
+                </div>
+                <div id="chainList" class="flow-list"></div>
+              </div>
+              <div class="card flow-editor-card" id="chainEditorPanel" style="padding:16px;">
+                <div class="empty-state">请选择左侧一条连锁清单，或点击“+ 新建”导入该连锁下的全部门店</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>2. 连锁门店清单模糊匹配调试器</h2>
+                <p class="muted">先按群名定位所属连锁，再按「正文 > 昵称 > 群名主体」在连锁清单内做字面 + 拼音 + 俗称打分</p>
+              </div>
+              <div class="preset-group">
+                <button class="btn btn-chip" data-cat-preset="be_nanling">图1:南岭汇佳→71901</button>
+                <button class="btn btn-chip" data-cat-preset="be_pinyin">拼音错字:吉羊店</button>
+                <button class="btn btn-chip" data-cat-preset="xm_lyh">星美跨服→36047/59155</button>
+                <button class="btn btn-chip" data-cat-preset="single_szx">图5:单店群→71356</button>
+                <button class="btn btn-chip" data-cat-preset="single_override">单店群提“二店”→71357</button>
+              </div>
+            </div>
+            <div class="two-col">
+              <div class="form-stack">
+                <div class="field-row-2">
+                  <label class="field">
+                    <span>群名 (session_name)</span>
+                    <input type="text" id="catTestGroup" value="【VIP】【深圳BE电竞】售后群" />
+                  </label>
+                  <label class="field">
+                    <span>发送人昵称 (sender_name)</span>
+                    <input type="text" id="catTestSender" value="BE电竞（南岭汇佳店）客服 @微信" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>消息正文 (text)</span>
+                  <input type="text" id="catTestText" value="28535195补20停车费" />
+                </label>
+                <div>
+                  <button class="btn btn-primary" id="btnRunCatTest">测试连锁模糊匹配</button>
+                </div>
+              </div>
+              <div class="result-panel" id="catTestResult">
+                <div class="empty-state">点击“测试连锁模糊匹配”查看命中连锁、线索来源、精确商户ID与逐店得分</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>3. 同事/机器人忽略规则 & 未绑清单时的浏览器兜底消歧</h2>
+                <p class="muted">过滤自家同事与群机器人；若某群未导入连锁清单，仍可回退到网页搜索消歧与单条强制别名</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="btnAddStoreAlias">+ 新增单条强制别名</button>
+            </div>
+            <div class="two-col mb-16">
+              <div class="form-stack">
+                <label class="check-card">
+                  <input type="checkbox" id="stPreferOnline" />
+                  <div>
+                    <strong>兜底搜店同名多商户仅 1 家在线时自动选中在线门店</strong>
+                    <div class="muted small">读取银杏门店表的绿点状态（.st-dot.on），自动淘汰离线老商户</div>
+                  </div>
+                </label>
+                <label class="check-card">
+                  <input type="checkbox" id="stEscalateAmbig" />
+                  <div>
+                    <strong>仍存在多店同分歧义时严格中止并转人工（推荐开启）</strong>
+                    <div class="muted small">绝不盲点第一行，推送候选商户ID列表等待人工确认</div>
+                  </div>
+                </label>
+              </div>
+              <div>
+                <h3 class="section-sub" style="margin-top:0">忽略发送人正则（自动过滤自家同事/群机器人）</h3>
+                <div class="tag-input-row">
+                  <input type="text" id="inputIgnoreSender" placeholder="如 ^TM玩吧[-—_\\s] 或 ^A玩吧，回车添加" />
+                  <button class="btn btn-secondary" id="btnAddIgnoreSender">添加</button>
+                </div>
+                <div class="tag-list" id="ignoreSenderTags"></div>
+              </div>
+            </div>
+            <div id="storeAliasesContainer" class="stack-12"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: Whitelist & ROI -->
+        <section class="tab-panel" id="tab-whitelist">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>1. 企微白名单配置</h2>
+                <p class="muted">只处理命中白名单的外部单聊与外部客户群，未命中一律静默忽略</p>
+              </div>
+            </div>
+            <div class="two-col">
+              <div class="form-stack">
+                <label class="field">
+                  <span>外部单聊 - 精确名称（每行一个）</span>
+                  <textarea id="wlDirectExact" rows="3" placeholder="张总&#10;李女士"></textarea>
+                </label>
+                <label class="field">
+                  <span>外部单聊 - 正则匹配（每行一个）</span>
+                  <textarea id="wlDirectRegex" rows="2" placeholder="^VIP_.*"></textarea>
+                </label>
+              </div>
+              <div class="form-stack">
+                <label class="field">
+                  <span>外部客户群 - 精确群名（每行一个）</span>
+                  <textarea id="wlGroupExact" rows="3" placeholder="华东大客户售后群"></textarea>
+                </label>
+                <label class="field">
+                  <span>外部客户群 - 正则匹配（每行一个）</span>
+                  <textarea id="wlGroupRegex" rows="2" placeholder=".*客户群$"></textarea>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>2. 企微窗口视觉区域（ROI）微调</h2>
+                <p class="muted">本机企微 5.0.16 采用归一化坐标 [x1, y1, x2, y2]（0~1），修改数值右侧示意图实时更新</p>
+              </div>
+            </div>
+
+            <div class="roi-layout">
+              <div class="form-stack" id="roiInputs">
+                <div class="roi-group">
+                  <span class="roi-badge badge-green">会话列表 (session_list)</span>
+                  <div class="quad-inputs">
+                    <input type="number" step="0.01" min="0" max="1" data-roi="session_list" data-idx="0" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="session_list" data-idx="1" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="session_list" data-idx="2" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="session_list" data-idx="3" />
+                  </div>
+                </div>
+                <div class="roi-group">
+                  <span class="roi-badge badge-blue">聊天标题栏 (chat_header)</span>
+                  <div class="quad-inputs">
+                    <input type="number" step="0.01" min="0" max="1" data-roi="chat_header" data-idx="0" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="chat_header" data-idx="1" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="chat_header" data-idx="2" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="chat_header" data-idx="3" />
+                  </div>
+                </div>
+                <div class="roi-group">
+                  <span class="roi-badge badge-purple">消息正文区 (message_area)</span>
+                  <div class="quad-inputs">
+                    <input type="number" step="0.01" min="0" max="1" data-roi="message_area" data-idx="0" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="message_area" data-idx="1" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="message_area" data-idx="2" />
+                    <input type="number" step="0.01" min="0" max="1" data-roi="message_area" data-idx="3" />
+                  </div>
+                </div>
+                <div class="field-row-2">
+                  <div class="roi-group">
+                    <span class="roi-badge badge-red">输入框点击点 [x, y]</span>
+                    <div class="pair-inputs">
+                      <input type="number" step="0.01" min="0" max="1" data-point="input_box_point" data-idx="0" />
+                      <input type="number" step="0.01" min="0" max="1" data-point="input_box_point" data-idx="1" />
+                    </div>
+                  </div>
+                  <label class="field">
+                    <span>己方右侧气泡过滤分界 (0~1)</span>
+                    <input type="number" step="0.02" min="0.4" max="0.9" id="roiOutgoingRatio" value="0.62" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="roi-svg-wrap">
+                <svg id="roiSvg" viewBox="0 0 320 300" class="roi-svg"></svg>
+                <div class="mt-8" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCaptureRoiPreview">一键截取企微实景核对框线</button>
+                  <span class="muted small" id="roiPreviewMeta">后台 PrintWindow 无打扰截取</span>
+                </div>
+              </div>
+            </div>
+            <div id="roiLivePreviewWrap" class="hidden mt-12">
+              <img id="roiLivePreviewImg" src="" alt="企微实景 ROI 校准图" style="max-width:100%;border-radius:10px;border:1px solid #cbd5e1;" />
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: LLM Providers -->
+        <section class="tab-panel" id="tab-providers">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>本地多模态模型控制中心（方案 B · LM Studio · Vulkan GPU）</h2>
+                <p class="muted">支持随时一键卸载显存（Eject）或彻底关闭本地服务（Stop Server）；发图自动缩放到 ≤1280px 防止 8G 显存溢出；关闭本地时自动切回云端备用 API</p>
+              </div>
+              <div class="item-card-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnLocalOpenGui">打开 LM Studio 窗口</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnLocalRefresh">刷新显存状态</button>
+              </div>
+            </div>
+
+            <div class="status-pill-row mb-16" id="localLlmStatusPills">
+              <span class="pill pill-gray">正在检测 LM Studio 状态...</span>
+            </div>
+
+            <div class="field-row-4 mb-16">
+              <label class="field">
+                <span>已下载本地模型</span>
+                <select id="localModelSelect">
+                  <option value="">正在扫描已下载模型...</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>上下文长度 (Context)</span>
+                <select id="localCtxLen">
+                  <option value="4096" selected>4096（8G 显存识图推荐）</option>
+                  <option value="8192">8192（长上下文）</option>
+                  <option value="2048">2048（极致省显存）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>闲置自动卸载显存 (TTL)</span>
+                <select id="localTtlSec">
+                  <option value="0" selected>不自动卸载（手动随时关）</option>
+                  <option value="300">闲置 5 分钟自动释放显存</option>
+                  <option value="900">闲置 15 分钟自动释放显存</option>
+                </select>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="localStopDisableChannel" checked />
+                <div>
+                  <strong>关闭本地时自动切云端</strong>
+                  <div class="muted small">自动关闭本地通道，无缝回退 DeepSeek/智谱等</div>
+                </div>
+              </label>
+            </div>
+
+            <div class="item-card-actions mb-16" style="flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-primary" id="btnLocalLoad">启动服务并加载到显卡</button>
+              <button type="button" class="btn btn-secondary" id="btnLocalLoadPrimary">加载并设为第 1 优先通道</button>
+              <button type="button" class="btn btn-secondary" id="btnLocalUnload">一键卸载显存 (Eject)</button>
+              <button type="button" class="btn btn-secondary" id="btnLocalStop" style="color:#b91c1c;border-color:#fca5a5;background:#fef2f2;">彻底关闭本地服务 (Stop Server)</button>
+            </div>
+
+            <div class="item-card">
+              <div class="item-card-head">
+                <strong>本地多模态识图实测（上传会员信息/出红截图，直接测试 8 位会员 ID 读取）</strong>
+                <button type="button" class="btn btn-primary btn-xs" id="btnLocalTestVision">测试本地看图读号</button>
+              </div>
+              <div class="field-row-2">
+                <label class="field">
+                  <span>选择客户发来的截图 (PNG / JPG)</span>
+                  <input type="file" id="localVisionFile" accept="image/*" />
+                </label>
+                <label class="field">
+                  <span>识别提示词（可保持默认）</span>
+                  <input type="text" id="localVisionPrompt" value='请从截图中提取8位数字会员ID(uid)与简要说明，只输出JSON：{"uid":"8位数字或null","summary":"简短中文说明"}' />
+                </label>
+              </div>
+              <div id="localVisionResult" class="hidden"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>大模型 API 故障降级链（全协议支持 + 本地多模态通道）</h2>
+                <p class="muted">按从上到下优先级调用，遇 429/超时自动切换下一通道；填写的新 API Key 会安全写入 <code>.env</code></p>
+              </div>
+              <button class="btn btn-primary" id="btnAddProvider">+ 新增自定义 API</button>
+            </div>
+            <div class="field-row-2 mb-16">
+              <label class="field">
+                <span>单次请求超时（秒）</span>
+                <input type="number" id="provTimeout" min="5" max="120" value="30" />
+              </label>
+              <label class="field">
+                <span>单通道瞬时失败重试次数</span>
+                <input type="number" id="provRetries" min="1" max="5" value="2" />
+              </label>
+            </div>
+
+            <div class="item-card mb-16">
+              <div class="item-card-head">
+                <div>
+                  <strong>一键快速添加中国内地大模型预设（OpenAI 兼容直连，无需代理）</strong>
+                  <div class="muted small">点击下方任一国内厂商自动填入官方 Base URL、常用模型与环境变量名；若列表已有该通道会自动定位或新增副本</div>
+                </div>
+              </div>
+              <div class="preset-group" id="domesticProviderPresets">
+                <button type="button" class="btn btn-chip" data-prov-preset="deepseek">+ DeepSeek</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="qwen">+ 通义千问 Qwen</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="zhipu">+ 智谱 GLM</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="kimi">+ Kimi (月之暗面)</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="doubao">+ 豆包 (火山方舟)</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="siliconflow">+ 硅基流动 SiliconFlow</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="hunyuan">+ 腾讯混元</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="qianfan">+ 百度千帆 (文心)</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="minimax">+ MiniMax</button>
+                <button type="button" class="btn btn-chip" data-prov-preset="stepfun">+ 阶跃星辰 StepFun</button>
+              </div>
+            </div>
+
+            <div id="providersContainer" class="stack-12"></div>
+          </div>
+        </section>
+
+        <!-- TAB 6: Human Resolution, Self-Learning Memories & Logs -->
+        <section class="tab-panel" id="tab-logs">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>1. 待人工介入队列（人工识别后自动生成记忆）</h2>
+                <p class="muted">门店歧义、低置信度、未知新说法或敏感词拦截的消息会汇总在此；人工点选正确门店/意图后，系统会自动沉淀「同人记忆」「同店关键词记忆」或「相似消息记忆」，下次自动判断</p>
+              </div>
+            </div>
+            <div id="humanQueueContainer"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>2. 人工沉淀记忆库（同人 / 同店同事 / 相似案例自动复用）</h2>
+                <p class="muted" id="memorySummaryText">暂无记忆；在上方处理任意一条转人工记录后，系统会自动生成记忆并显示在此，可随时停用或删除</p>
+              </div>
+              <select id="memoryTypeFilter" class="compact-select">
+                <option value="">全部记忆类型</option>
+                <option value="sender_store">同人门店记忆 (sender_store)</option>
+                <option value="keyword_store">同店关键词记忆 (keyword_store)</option>
+                <option value="intent_case">相似消息意图记忆 (intent_case)</option>
+                <option value="reply_case">相似问题回复记忆 (reply_case)</option>
+                <option value="ignore_sender">忽略发送人 (ignore_sender)</option>
+                <option value="ignore_case">忽略相似消息 (ignore_case)</option>
+              </select>
+            </div>
+
+            <div class="table-wrap mb-16">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>类型</th>
+                    <th>生效范围 / 触发条件</th>
+                    <th>记忆结论（门店 / 意图 / 回复）</th>
+                    <th>命中统计</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="memoryTableBody"></tbody>
+              </table>
+            </div>
+
+            <div class="item-card">
+              <div class="item-card-head">
+                <strong>记忆命中即时测试（验证同人 / 同店同事 / 相似消息下次是否自动命中）</strong>
+                <button class="btn btn-primary btn-xs" id="btnTestMemory">测试记忆召回</button>
+              </div>
+              <div class="field-row-3">
+                <label class="field">
+                  <span>群名 (session_name)</span>
+                  <input type="text" id="memTestGroup" placeholder="如 【重要客户】【绵阳半糖电竞】售后群" />
+                </label>
+                <label class="field">
+                  <span>发送人昵称 (sender_name)</span>
+                  <input type="text" id="memTestSender" placeholder="如 活着太饿了 @微信" />
+                </label>
+                <label class="field">
+                  <span>消息正文 (text)</span>
+                  <input type="text" id="memTestText" placeholder="如 29991111 补20网费" />
+                </label>
+              </div>
+              <div id="memTestResult" class="hidden"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>3. 最近消息处理记录</h2>
+                <p class="muted">用于影子模式复盘回复质量，反向优化规则和模板</p>
+              </div>
+              <select id="logStatusFilter" class="compact-select">
+                <option value="">全部状态</option>
+                <option value="shadow_ready">影子拟回复 (shadow_ready)</option>
+                <option value="sent">已发送 (sent)</option>
+                <option value="ignored">已忽略 (ignored)</option>
+                <option value="need_human">需人工 (need_human)</option>
+                <option value="failed">失败 (failed)</option>
+              </select>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>会话</th>
+                    <th>类型</th>
+                    <th>消息预览</th>
+                    <th>状态</th>
+                    <th>意图 / 置信度</th>
+                    <th>拟回复 / 实际回复</th>
+                  </tr>
+                </thead>
+                <tbody id="logsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

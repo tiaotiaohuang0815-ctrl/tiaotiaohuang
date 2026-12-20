@@ -1,0 +1,407 @@
+# 银杏售后插件 · 云端网页版（http://8.156.41.136:8445）基础工作流
+# 已全部升级为「select_yinxing_store 智能多源选店消歧步骤」：
+#   结合 精准别名表(store_aliases.yaml) > 正文店名 > 群昵称 > 群名品牌/城市 + 服务端在线绿点，
+#   渐进式搜店并评分消歧，遇无法区分的同名多商户自动拦截转人工，杜绝操作错门店！
+
+flows:
+  # =====================================================================
+  # 1. 补扣网费（支持单个或多个 8 位会员ID 逗号分隔，正数补网费，负数扣网费）
+  # =====================================================================
+  - name: "yinxing_netfee_adjust"
+    title: "银杏·补扣网费"
+    description: "为指定门店的单个或多个 8 位会员ID 补发网费（正数，如 20）或扣除网费（负数，如 -20）；支持多个会员各补同金额（uid 用逗号分隔）；当客户说补网费、送网费、出红奖励、活动奖励、补停车费、扣网费、扣除多补网费时调用"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "8位会员ID（多个用逗号分隔）"
+      - name: "money"
+        label: "网费金额(正数补/负数扣)"
+    optional_fields:
+      - name: "remark"
+        label: "网费备注"
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 补扣网费 {{money}} 元，后台返回：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入 8 位会员ID（支持多个逗号分隔）"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "fill"
+        label: "填入补扣金额（正数补/负数扣）"
+        selector: "input[data-top=\"money\"]"
+        value: "{{money}}"
+      - type: "fill"
+        label: "填入网费备注（未提供默认填1）"
+        selector: "label.ifield:has-text(\"网费备注\") input"
+        value: "{{remark}}"
+        default_value: "1"
+      - type: "click"
+        label: "点击「补网费」执行"
+        selector: ".classic-main button.btn:has-text(\"补网费\")"
+        is_final_submit: true
+      - type: "wait_ms"
+        label: "等待后端返回并推送SSE日志"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存补扣网费结果截图"
+
+  # =====================================================================
+  # 2. 发券（仅查子门店券 -> 渐进搜2小时/三小时/通宵/夜机/早包/早鸟/早机 -> 剔除限领与过期 -> 优先全区域 -> 双击加入 -> 填数量 -> 发放）
+  # =====================================================================
+  - name: "yinxing_issue_coupon"
+    title: "银杏·发放优惠券"
+    description: "在银杏网页版「发券」页为指定门店的会员发放子门店优惠券（严格只发子门店券；小时券自动渐进搜索阿拉伯/中文数字如2小时/三小时，支持通宵/夜机/早包/早鸟/早机；自动排除限领券与过期券，多券优先选全区域，无合适券转人工并给出新建全区域券草案）"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "会员ID"
+      - name: "coupon_name"
+        label: "优惠券名称关键词"
+    optional_fields:
+      - name: "quantity"
+        label: "发放数量"
+      - name: "remark"
+        label: "发券备注"
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】向会员 {{uid}} 发放子门店优惠券「{{matched_issue_coupon_name}}」x{{quantity}}，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版发券页"
+        url: "{{base_url}}/?page=发券"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "fill"
+        label: "填入发券备注（默认1）"
+        selector: "label.ifield:has-text(\"发券备注\") input"
+        value: "{{remark}}"
+        default_value: "1"
+      - type: "select_yinxing_issue_coupon"
+        label: "仅查子门店券并智能优选（全区域优先、有效期内、排除限领）双击加入"
+        value: "{{coupon_name}}"
+        timeout_ms: 12000
+      - type: "wait_selector"
+        label: "等待右侧数量框出现"
+        selector: "input[data-cart-qty=\"0\"]"
+        timeout_ms: 5000
+      - type: "fill"
+        label: "填入发放数量（默认1）"
+        selector: "input[data-cart-qty=\"0\"]"
+        value: "{{quantity}}"
+        default_value: "1"
+      - type: "click"
+        label: "点击「发放优惠券」提交"
+        selector: ".classic-main button.btn:has-text(\"发放优惠券\")"
+        is_final_submit: true
+      - type: "wait_ms"
+        label: "等待发券接口返回日志"
+        ms: 1800
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存发券结果截图"
+
+  # =====================================================================
+  # 3. 作废/核销券（先查子门店、不足自动查主连锁 -> 仅按「优惠券名称+面额+待使用」模糊匹配防2026日期误命中 -> 精准勾选 N 张作废）
+  # =====================================================================
+  - name: "yinxing_cancel_coupon"
+    title: "银杏·核销/作废优惠券"
+    description: "在银杏网页版「优惠券」页同时检查子门店与主连锁优惠券池，仅按「优惠券名称+面额+待使用状态」做模糊匹配（杜绝2026日期误命中），校验可用张数足够后精确勾选指定数量（quantity，默认1）并作废/核销；支持单操作或作为「核销券+补网费 / 核销券+补时长券」综合工作流的前置步骤"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "会员ID"
+      - name: "coupon_keyword"
+        label: "要核销/作废的优惠券名称或面额关键词"
+    optional_fields:
+      - name: "quantity"
+        label: "核销张数（默认1）"
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 核销/作废【{{matched_coupon_pool}}】券「{{matched_coupon_name}}」x{{quantity}}，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版优惠券页"
+        url: "{{base_url}}/?page=优惠券"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "同步顶部门店与会员信息到查询框"
+        selector: ".classic-main button.btn:has-text(\"同步门店信息\")"
+      - type: "select_yinxing_cancel_coupons"
+        label: "查子门店+主连锁双池，按券名/面额+待使用模糊匹配并精准勾选 N 张"
+        value: "{{coupon_keyword}}"
+        timeout_ms: 15000
+      - type: "click"
+        label: "点击「取消」作废选中优惠券（自动确认弹窗）"
+        selector: ".classic-main button.btn:has-text(\"取消\")"
+        is_final_submit: true
+        accept_dialog: true
+      - type: "wait_ms"
+        label: "等待作废结果返回并刷新"
+        ms: 1800
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存作废券结果截图"
+
+  # =====================================================================
+  # 4. 修改等级（工具页 -> 智能选店 -> 先查会员信息加载等级表 -> 选目标等级 -> 修改会员等级）
+  # =====================================================================
+  - name: "yinxing_update_level"
+    title: "银杏·修改会员等级"
+    description: "在银杏网页版「工具」页先查询会员以加载当前门店等级列表，再将指定会员修改为目标等级（如临时会员、白银、黄金、钻石、VIP等）"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "会员ID"
+      - name: "target_level"
+        label: "目标会员等级名称"
+    optional_fields: []
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 修改等级为「{{target_level}}」，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "先点「会员信息查询」拉取本门店等级配置"
+        selector: ".classic-main button.btn:has-text(\"会员信息查询\")"
+      - type: "wait_selector"
+        label: "等待等级下拉框加载出有效选项"
+        selector: "label.ifield:has-text(\"改成等级\") select option[data-gp]"
+        timeout_ms: 12000
+      - type: "select_option"
+        label: "在「改成等级」下拉框选择目标等级（支持模糊匹配）"
+        selector: "label.ifield:has-text(\"改成等级\") select"
+        value: "{{target_level}}"
+      - type: "click"
+        label: "点击「修改会员等级」提交"
+        selector: ".classic-main button.btn:has-text(\"修改会员等级\")"
+        is_final_submit: true
+      - type: "wait_ms"
+        label: "等待等级修改结果返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存修改等级结果截图"
+
+  # =====================================================================
+  # 5. 补扣/修改积分（先查当前积分 -> 自动计算加减并拦截积分不足 -> 点击「修改积分」）
+  # =====================================================================
+  - name: "yinxing_points_adjust"
+    title: "银杏·补扣/修改积分"
+    description: "在银杏网页版「工具」页先查询会员当前积分，再按增减值（points_delta，如 -1000 表示扣1000积分、+500 表示补500积分）或直接目标积分（target_points）修改会员积分；扣积分不足时自动中止；支持作为「扣积分补网费」综合工作流的前置步骤"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "会员ID"
+    optional_fields:
+      - name: "points_delta"
+        label: "积分增减量（负数扣积分/正数补积分）"
+      - name: "target_points"
+        label: "直接修改为目标积分（非负整数）"
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 积分{{points_change_desc}}，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "先点「会员信息查询」自动带入当前积分"
+        selector: ".classic-main button.btn:has-text(\"会员信息查询\")"
+      - type: "wait_ms"
+        label: "等待当前积分回填至输入框"
+        ms: 1500
+      - type: "compute_points_input"
+        label: "校验当前积分足够并填入调整后积分值"
+        selector: "label.ifield:has-text(\"积分\") input"
+      - type: "click"
+        label: "点击「修改积分」提交"
+        selector: ".classic-main button.btn:has-text(\"修改积分\")"
+        is_final_submit: true
+      - type: "wait_ms"
+        label: "等待修改积分结果返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存修改积分结果截图"
+
+  # =====================================================================
+  # 6. 辅助只读流：会员信息查询（查当前等级、积分、余额）
+  # =====================================================================
+  - name: "yinxing_member_info"
+    title: "银杏·会员信息查询（只读）"
+    description: "查询指定门店会员的当前等级、积分、抵扣券与余额信息（只读操作，不改动数据）"
+    enabled: true
+    risk_level: "read"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "会员ID"
+    optional_fields: []
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 信息：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "点击「会员信息查询」"
+        selector: ".classic-main button.btn:has-text(\"会员信息查询\")"
+      - type: "wait_ms"
+        label: "等待查询日志返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏会员明细"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存会员查询截图"
+
+  # =====================================================================
+  # 7. 清空网费（先查会员本金与赠送 -> 清除本金[确认弹窗] + 扣除全部赠送[补网费负值]）
+  # =====================================================================
+  - name: "yinxing_clear_netfee"
+    title: "银杏·清空网费（清除本金+扣除全部赠送）"
+    description: "在银杏网页版「工具」页先查询会员当前本金与赠送余额，再把本金和赠送一起清空（依次执行「清除本金」+确认弹窗，以及通过「补网费」填入负赠送金额扣除全部赠送）；也支持仅清除本金（clear_scope=principal）或仅扣除全部赠送（clear_scope=gift）"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "8位会员ID"
+    optional_fields:
+      - name: "clear_scope"
+        label: "清空范围（all=本金+赠送 / principal=仅清除本金 / gift=仅扣除全部赠送）"
+      - name: "principal_amount"
+        label: "指定清除本金金额（留空则清全部本金）"
+      - name: "remark"
+        label: "网费备注"
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 清空网费（{{clear_summary}}），结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "先点「会员信息查询」读取当前本金与赠送余额"
+        selector: ".classic-main button.btn:has-text(\"会员信息查询\")"
+      - type: "wait_ms"
+        label: "等待会员本金与赠送日志输出"
+        ms: 1500
+      - type: "clear_yinxing_netfee_balances"
+        label: "解析当前本金与赠送并依次执行「清除本金」和「扣除全部赠送」"
+        value: "{{clear_scope}}"
+        default_value: "all"
+        timeout_ms: 12000
+      - type: "wait_ms"
+        label: "等待清空结果日志返回"
+        ms: 1200
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存清空网费结果截图"
