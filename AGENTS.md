@@ -5,6 +5,8 @@ description: WeCom Autopilot project architecture, safety guardrails, local LM S
 # WeCom Autopilot — Antigravity Workspace Rules (`AGENTS.md`)
 
 > 本文件供团队所有使用 **Antigravity** 的开发者自动加载。拉取仓库并打开本目录作为工作区后，请严格遵守以下架构约定与安全红线。
+>
+> **必读与必写文档**：完整的实战注意事项、业务坑点与团队持续记录沉淀在根目录 **[`DEV_NOTES.md`](./DEV_NOTES.md)**。开工前必须先读 `DEV_NOTES.md`；每次新增功能、修复 Bug、调整规则或踩到新坑，**提交代码前必须将新的注意事项与记录追加填入 `DEV_NOTES.md` 第 6 节《共同开发变更与踩坑日志》**。
 
 ## 1. 项目概览与核心目录
 
@@ -18,7 +20,7 @@ Windows 企业微信（`5.0.16.6016` / `WeWorkWindow`）无人值守自动处理
   - `classifier.py`：两段式预筛（同事/机器人/系统通知/退款敏感词 0ms 拦截）+ 外部群免 `@我` 语义分类。
   - `composite.py`：1~N 步复合动作规划器（先扣/核销、后补/发券/改等级）、中阿数字与多 UID 展开、动作去重、多行分 UID 隔离解析、跨店/跨号/大额/OCR 漏字风控拦截。
   - `coupon_matcher.py`：4 条智能选券业务规则（取消券子门店优先并自动回退主连锁；发券严格仅子门店；全区域优先、排除限领/过期；支持小时/通宵/夜机/早包/早鸟同义词）。
-  - `store_catalog.py` & `store_resolver.py`：连锁级门店清单模糊匹配（字面 + 拼音 + 别名 + 活跃主服在线数消歧），当前覆盖 39 个连锁 / 482 家实景门店。
+  - `store_catalog.py` & `store_resolver.py`：连锁级门店清单模糊匹配（字面 + 拼音 + 别名 + 活跃主服在线数消歧），当前覆盖 57 个连锁 / 691 家实景门店。
   - `router.py`：业务编排、PII 脱敏/还原、人工记忆召回、大模型封闭式门店兜底（严格剔除停用店与连锁总店空壳）、意图误触发守卫。
   - `providers.py` & `local_llm.py`：统一多 API 通道（Gemini / DeepSeek / 通义 / 智谱 / Kimi / 豆包 / 硅基流动 / 混元 / 千帆 / MiniMax / OpenAI / Anthropic）+ 本地 LM Studio（`qwen/qwen2.5-vl-7b`）一键启停与显存释放。
 - `src/web_actions/`
@@ -35,7 +37,9 @@ Windows 企业微信（`5.0.16.6016` / `WeWorkWindow`）无人值守自动处理
    - 群标题含 `不补网费` 时必须硬拦截所有 `yinxing_netfee_adjust` 转人工；
    - 退款类请求（`退...款`、`退一下...充值/台球费/押金`）、跨店/跨号转移、`抵扣券改通用`、`核销所有券`、单笔 `abs(money) > 2000` 必须拦截转人工；
    - 多门店大群缺少分店线索时，严禁默认选中连锁总店/主连锁空壳记录（`is_chain_hq_store`）；
-   - **严格连锁边界隔离**：严禁自动跨连锁跳店匹配（例如备注沿用旧名「绿道电竞虎猫店」实际是酷玩下「云小样电竞（东湖店）73703/74519」），凡在当前群绑定连锁内无明确匹配一律转人工，由人工在队列核实后决定是否写入记忆。
+   - **严格连锁边界隔离**：严禁自动跨连锁跳店匹配（例如备注沿用旧名「绿道电竞虎猫店」实际是酷玩下「云小样电竞（东湖店）73703/74519」），凡在当前群绑定连锁内无明确匹配一律转人工，由人工在队列核实后决定是否写入记忆；
+   - **退回/返还积分增量铁律**：遇到「扣掉券退回 N 积分」一律走增量 `points_delta="+N"`（后台先查原积分再叠加），严禁误当成 `target_points="N"` 覆盖清空老会员总积分；
+   - **裸 ID 与按小时补网费守卫**：无截图纯数字裸 8 位 ID 一律转人工；「加/补 N 小时网费」缺具体元数时清空猜测金额并主动追问网费金额（元）。
 3. **严禁提交敏感与运行态文件**：`.env`、`browser_profile/`（银杏登录 Cookie）、`data/*.db`（真实客户消息日志）、`logs/`、`.venv/`、`PAUSE` 均已加入 `.gitignore`，切勿使用 `git add -f` 强行提交。
 4. **切勿修改项目外的只读仓库**（如本机可能存在的外部银杏插件或日志查询目录）。
 
@@ -70,4 +74,5 @@ python -m venv .venv
 - 仓库保持为 **Private（私有）**，避免暴露内部门店清单与群白名单。
 - 每次开发新需求或修 Bug 前先同步最新代码并拉取特性分支：`git pull origin main` → `git checkout -b feat/<短描述>` 或 `fix/<短描述>`。
 - 提交前务必跑通 `.\.venv\Scripts\pytest.exe -q`，并在 `tests/test_live_shadow_regressions.py` 为新发现的实战边界案例补充回归测试。
+- **共同开发记录必填**：每次完成功能开发、Bug 修复、规则变更或环境排坑后，提交前必须把对应的注意事项与变更记录追加写入根目录 [`DEV_NOTES.md`](./DEV_NOTES.md) 第 6 节，确保所有协作者和 AI 助手同步最新上下文。
 - 修改 `config/settings.yaml` 或 `config/store_catalog.yaml` 时避免无意义的整文件重排，以免多人合并冲突；个人本机 ROI 坐标若与分辨率强相关，合并前先核对 `config/uia_selectors.yaml` 差异。
