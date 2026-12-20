@@ -60,6 +60,8 @@ whitelist:
     - 【VIP】【西安米子电竞】售后群
     - 【VIP】【阿克苏巅峰电竞】售后群
     - 【VIP】银杏PLUS【莱森电竞】售后群
+    - 【VIP】矩阵Plus【火树电竞二店】售后群
+    - 【VIP】银杏PLUS【登陆电竞】售后群
     regex:
     - 轻酷电竞
     - 深圳BE电竞
@@ -108,6 +110,8 @@ whitelist:
     - 米子电[竞竟]
     - 阿克苏巅峰电[竞竟]
     - 莱森电[竞竟]
+    - 火树电[竞竟]
+    - 登陆电[竞竟]
   profiles: {}
 group_policy:
   require_at_me: false

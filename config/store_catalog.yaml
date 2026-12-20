@@ -1410,7 +1410,8 @@ chains:
     mch_id: '60470'
     name: 趣丸电竞-阿图什魔城店
     city: 克孜勒苏柯尔克孜
-    aliases: []
+    aliases:
+    - 魔城网咖
     enabled: true
     is_online: true
   - server_id: '31816'
@@ -4365,6 +4366,41 @@ chains:
     mch_id: '56957'
     name: 莱森电竞
     city: 临沂
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_huoshu
+  name: 火树电竞（实景表）
+  brand: 火树电竞
+  city: ''
+  group_patterns:
+  - 火树电[竞竟]
+  stores:
+  - server_id: '31816'
+    mch_id: '66744'
+    name: 火树电竞（湛山广场店）
+    city: 市南
+    aliases: []
+    enabled: true
+    is_online: true
+  - server_id: '31816'
+    mch_id: '71369'
+    name: 火树电竞（维克星城店）
+    city: 李沧
+    aliases: []
+    enabled: true
+    is_online: true
+- id: chain_denglu
+  name: 登陆电竞（实景表）
+  brand: 登陆电竞
+  city: ''
+  group_patterns:
+  - 登陆电[竞竟]
+  stores:
+  - server_id: '49742'
+    mch_id: '73995'
+    name: 登陆电竞
+    city: 雁塔
     aliases: []
     enabled: true
     is_online: true

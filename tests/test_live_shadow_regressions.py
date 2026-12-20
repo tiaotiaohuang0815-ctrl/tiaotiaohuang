@@ -1122,3 +1122,62 @@ def test_round5_live_shadow_audit_fixes(tmp_path: Path) -> None:
         ).explicit_mch_id
         == "74371"
     )
+
+    # 8) Patrol #1 live fixes: #712 ('25799688扣掉果盘的卷退回1500积分' -> cancel '果盘券' + points_delta='+1500', NOT target_points='1500'!),
+    #    #717 ('26087832.26142612帮忙补个包夜' -> BOTH UIDs expanded!), #700 ('补一个小时网费' -> risk blocked!), #707 ('99.代600的'!)
+    acts_712 = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_points_adjust", fields={"uid": "25799688", "target_points": "1500"})],
+        "25799688扣掉果盘的卷退回1500积分",
+    )
+    assert [a.intent for a in acts_712] == ["yinxing_cancel_coupon", "yinxing_points_adjust"]
+    assert acts_712[0].fields["coupon_keyword"] == "果盘券"
+    assert acts_712[1].fields.get("points_delta") == "+1500"
+    assert "target_points" not in acts_712[1].fields
+
+    acts_717 = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_issue_coupon", fields={"uid": "26087832", "coupon_name": "包夜券", "quantity": "1"})],
+        "26087832.26142612帮忙补个包夜",
+    )
+    assert [(a.fields["uid"], a.fields["coupon_name"]) for a in acts_717] == [
+        ("26087832", "包夜券"),
+        ("26142612", "包夜券"),
+    ]
+
+    # #700: '补一个小时网费 / 加1小时网费' strips guessed money='1' so bot naturally asks '网费金额'!
+    pipe_700 = AutopilotPipeline(
+        settings,
+        llm_router=LLMRouter(
+            settings.llm,
+            providers=[
+                _StubLLM(
+                    {
+                        "message_category": "actionable",
+                        "intent": "yinxing_netfee_adjust",
+                        "confidence": 0.9,
+                        "fields": {"money": "1"},
+                        "missing_fields": ["8位会员ID"],
+                        "need_human": False,
+                        "reason": "补一小时网费",
+                    }
+                )
+            ],
+        ),
+    )
+    out_700 = pipe_700.handle_message(
+        IncomingMessage(
+            session_name="【VIP】【安徽E族电竞连锁】售后群",
+            session_type=SessionType.GROUP,
+            sender_name="ez电竞",
+            carrier_type=CarrierType.TEXT,
+            text="补一个小时网费吧加上正好包夜了",
+        )
+    )
+    pipe_700.store.close()
+    assert out_700.status == "shadow_ready"
+    assert "8位会员ID" in (out_700.reply_text or "") and "网费金额" in (out_700.reply_text or "")
+
+    risk_707 = validate_composite_risk(
+        [PlannedAction(intent="yinxing_netfee_adjust", fields={"money": "99"})],
+        raw_text="99.代600的",
+    )
+    assert risk_707 is not None and "99.代600" in risk_707
