@@ -74,6 +74,9 @@ class StoreCatalogSettings(BaseModel):
     fuzzy_margin: float = Field(default=0.12, ge=0.0, le=0.5)
     use_llm_tiebreaker: bool = True
     prefer_active_server: bool = True
+    auto_sync_enabled: bool = True
+    auto_sync_interval_hours: float = Field(default=6.0, ge=0.5, le=168.0)
+    auto_bind_new_groups: bool = True
     chains: list[ChainCatalog] = Field(default_factory=list)
 
 
@@ -571,6 +574,13 @@ class StoreCatalogMatcher:
             level_queries.append(("nickname", direct_nick_hit))
         if nick_branch and nick_branch != direct_nick_hit:
             level_queries.append(("nickname", nick_branch))
+            # District/town core fallback for 4..6-char compound branch names (e.g. '河东音说店' -> '河东')
+            # ONLY used after full nick_branch fails; safely returns 'ambiguous' if 2+ stores share the district!
+            nb_stem = re.sub(r"店$", "", nick_branch).strip()
+            if re.fullmatch(r"[\u4e00-\u9fff]{4,6}", nb_stem):
+                nb_core = nb_stem[:2]
+                if nb_core not in (brand_norm, short_brand_norm) and nb_core != nick_branch:
+                    level_queries.append(("nickname", nb_core))
         elif sender_name and not direct_nick_hit:
             cleaned_nick = re.sub(r"\s*@(?:微信|企业微信|企微).*$", "", sender_name).strip()
             cleaned_nick = re.sub(r"(?:小客服|客服|店长|前台|网管|老板|经理)$", "", cleaned_nick).strip()
@@ -601,8 +611,22 @@ class StoreCatalogMatcher:
             level_queries.append(("group", title_subject))
 
         # Evaluate levels in strict priority order: first level that finds a strong or ambiguous hit decides!
+        has_explicit_branch_clue = bool(text_branch or nick_branch)
         best_overall: CatalogMatchResult | None = None
         for src, query in level_queries:
+            # Hard safety: when message text or sender nickname explicitly named a branch (e.g. '河东音说店' / '虎猫店')
+            # inside a multi-store chain (>= 2 non-HQ branches) and none of the text/nickname clues matched,
+            # NEVER fall through to 'group' title matching (which could pick an unrelated flagship/club branch)!
+            if src == "group" and has_explicit_branch_clue and non_hq_count >= 2:
+                if best_overall is not None:
+                    best_overall.status = "ambiguous"
+                    best_overall.selected = None
+                    best_overall.reason = (
+                        f"发件人/正文包含分店线索「{text_branch or nick_branch}」，"
+                        f"但未在连锁「{target_chain.name}」中找到高置信度唯一分店，已拦截转人工确认"
+                    )
+                    return best_overall
+                break
             res = self._match_query_in_stores(
                 target_chain=target_chain,
                 stores=active_stores,
@@ -728,8 +752,16 @@ class StoreCatalogMatcher:
                 break
         b_compact = re.sub(r"[\s（）()【】\[\]·•\-_]+", "", (brand or "").strip().lower())
         sb_compact = extract_short_brand(brand).lower()
+        q_norm_brand = q_peeled.replace("电子竞技", "电竞")
+        q_short = extract_short_brand(q_norm_brand).lower()
         group_query_is_chain_brand = bool(
-            b_compact and (q_compact in (b_compact, sb_compact) or q_peeled in (b_compact, sb_compact))
+            b_compact
+            and (
+                q_compact in (b_compact, sb_compact)
+                or q_peeled in (b_compact, sb_compact)
+                or q_norm_brand in (b_compact, sb_compact)
+                or (sb_compact and q_short == sb_compact)
+            )
         )
         if source == "group" and active_branch_count >= 3 and (
             group_query_is_chain_brand

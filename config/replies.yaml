@@ -1,7 +1,138 @@
-# 回复逻辑与模板配置（已对接银杏售后插件 4 类核心操作流 + 只读查会员，可在控制台实时调整）
+# 回复逻辑与模板配置（已对接银杏售后插件 11 类操作流，可在控制台实时编辑常用回复话语）
 global:
   reply_tone_prompt: "语气专业、礼貌、简洁，严禁编造未经银杏后台确认的金额、券名、等级或执行结果。"
   prefer_template_over_llm: true
+  use_quick_phrases: true
+  quick_phrase_strategy: "first"
+
+# 操作完成后自动选用的「常用回复话语库」（可在控制台「回复逻辑与规则」页直接增删改、切换轮换/随机或一键极简口语风）
+# 支持纯口语（如 "好了" / "补好了"），也支持可选变量：{uid} {money} {abs_money} {coupon_name} {coupon_keyword} {target_level} {store_name} {summary}
+quick_phrases:
+  - id: "qp_netfee_add"
+    label: "补网费完成"
+    intent: "yinxing_netfee_adjust"
+    condition: "positive"
+    enabled: true
+    phrases:
+      - "{uid} 补好了（+{money}元）"
+      - "好了"
+      - "补好了，请查收"
+
+  - id: "qp_netfee_deduct"
+    label: "扣网费完成"
+    intent: "yinxing_netfee_adjust"
+    condition: "negative"
+    enabled: true
+    phrases:
+      - "{uid} 扣好了（{money}元）"
+      - "扣好了"
+      - "已扣除，好了"
+
+  - id: "qp_issue_coupon"
+    label: "发券完成"
+    intent: "yinxing_issue_coupon"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid}「{coupon_name}」发好了，请在券包查看"
+      - "券发好了"
+      - "好了，已发券"
+
+  - id: "qp_cancel_coupon"
+    label: "核销/作废券完成"
+    intent: "yinxing_cancel_coupon"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid}「{coupon_keyword}」作废好了"
+      - "作废好了"
+      - "已核销作废"
+
+  - id: "qp_update_level"
+    label: "修改会员等级完成"
+    intent: "yinxing_update_level"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 已改好「{target_level}」"
+      - "改好了"
+      - "等级已改好"
+
+  - id: "qp_points"
+    label: "调整积分完成"
+    intent: "yinxing_points_adjust"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 积分改好了"
+      - "积分调好了"
+      - "好了"
+
+  - id: "qp_clear_netfee"
+    label: "清空网费完成"
+    intent: "yinxing_clear_netfee"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 网费已清空"
+      - "清好了"
+
+  - id: "qp_clear_treat"
+    label: "重置请客关联完成"
+    intent: "yinxing_clear_treat"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 请客重置好了"
+      - "请客关联已删除"
+      - "好了"
+
+  - id: "qp_unbind"
+    label: "会员解绑完成"
+    intent: "yinxing_unbind_member"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 解绑好了"
+      - "已解绑"
+      - "好了"
+
+  - id: "qp_clear_deduct"
+    label: "清零抵扣券完成"
+    intent: "yinxing_clear_deduct_coupons"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 抵扣券已清零"
+      - "抵扣券清好了"
+
+  - id: "qp_select_clear_deduct"
+    label: "选择清除抵扣券完成"
+    intent: "yinxing_select_clear_deduct_coupons"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "{uid} 抵扣券清好了"
+      - "已清除"
+
+  - id: "qp_composite"
+    label: "多步综合操作完成"
+    intent: "yinxing_composite"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "都处理好了：{summary}"
+      - "都处理好了"
+      - "好了"
+
+  - id: "qp_default"
+    label: "通用兜底话语"
+    intent: "default"
+    condition: "any"
+    enabled: true
+    phrases:
+      - "好了"
+      - "处理好了"
 
 # 可视化意图回复规则（会同步注入大模型提示词用于消息识别与回复生成）
 rules:
@@ -59,6 +190,42 @@ rules:
     template: "已清空网费：{summary}，请核对。"
     llm_guidance: ""
 
+  - id: "rule_yinxing_clear_treat"
+    name: "删除未使用的请客关联"
+    intent: "yinxing_clear_treat"
+    enabled: true
+    trigger_hint: "要求删除/清除/取消/重置会员未使用的请客关联（如“重置一下请客”“删请客关联”），提取 store_keyword、uid"
+    reply_mode: "template"
+    template: "已处理请客关联：{summary}。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_unbind_member"
+    name: "会员解绑"
+    intent: "yinxing_unbind_member"
+    enabled: true
+    trigger_hint: "要求对指定会员执行解绑/解除绑定（不含美团/抖音绑定清除），提取 store_keyword、uid"
+    reply_mode: "template"
+    template: "已解绑：{summary}。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_clear_deduct_coupons"
+    name: "清零抵扣券"
+    intent: "yinxing_clear_deduct_coupons"
+    enabled: true
+    trigger_hint: "要求清零/清空会员全部抵扣券，提取 store_keyword、uid"
+    reply_mode: "template"
+    template: "已清零抵扣券：{summary}。"
+    llm_guidance: ""
+
+  - id: "rule_yinxing_select_clear_deduct_coupons"
+    name: "选择清除抵扣券"
+    intent: "yinxing_select_clear_deduct_coupons"
+    enabled: true
+    trigger_hint: "要求选择清除抵扣券或清除指定名称/面额的抵扣券，提取 store_keyword、uid 与可选 deduct_keyword"
+    reply_mode: "template"
+    template: "已清除选中抵扣券：{summary}。"
+    llm_guidance: ""
+
   - id: "rule_yinxing_member_info"
     name: "会员信息查询"
     intent: "yinxing_member_info"
@@ -76,6 +243,10 @@ templates:
   yinxing_update_level: "等级已调整：{summary}。"
   yinxing_points_adjust: "积分已调整：{summary}。"
   yinxing_clear_netfee: "已清空网费：{summary}，请核对。"
+  yinxing_clear_treat: "已处理请客关联：{summary}。"
+  yinxing_unbind_member: "已解绑：{summary}。"
+  yinxing_clear_deduct_coupons: "已清零抵扣券：{summary}。"
+  yinxing_select_clear_deduct_coupons: "已清除选中抵扣券：{summary}。"
   yinxing_composite: "已按顺序完成综合处理：{summary}，请核对。"
   yinxing_member_info: "已查询到会员信息：{summary}。"
   echo_lookup: "您好，已为您查询到相关信息：{summary}。如需进一步处理请随时告知。"

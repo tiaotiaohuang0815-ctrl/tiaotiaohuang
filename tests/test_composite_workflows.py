@@ -175,10 +175,12 @@ def test_chinese_numerals_at_mention_strip_and_composite_extraction() -> None:
     assert a1[1].fields["money"] == "200"
     assert validate_composite_risk(a1) is None
 
-    # 2) Mismatched coupon face value vs netfee -> risk guard catches it!
-    a_bad = extract_composite_actions("26001386核销两张50卷补200")
-    risk = validate_composite_risk(a_bad)
-    assert risk is not None and "100" in risk and "200" in risk
+    # 2) Customer-explicit promo write-off + bonus topup (e.g. '25864052 核销一张100补20') executes as instructed!
+    a_promo = extract_composite_actions("25864052核销一张100补20")
+    assert [a.intent for a in a_promo] == ["yinxing_cancel_coupon", "yinxing_netfee_adjust"]
+    assert a_promo[0].fields["coupon_keyword"] == "100"
+    assert a_promo[1].fields["money"] == "20"
+    assert validate_composite_risk(a_promo, "25864052核销一张100补20") is None
 
     # 3) Three-in-one: 补网费 + 发券 + 改等级
     a3 = extract_composite_actions("28535195补20网费，发一张10元饮品券，再改成黄金会员")
@@ -417,9 +419,9 @@ def test_simulator_api_all_composite_presets() -> None:
         (
             "【VIP】【深圳星美电竞】售后群",
             "星美电竞（万象店）客服 @微信",
-            "26001386核销两张50卷补200",
+            "25864052核销一张100补20",
             ["yinxing_cancel_coupon", "yinxing_netfee_adjust"],
-            "need_human",
+            "shadow_ready",
         ),
     ]
     for sess, sender, text, expected_intents, expected_status in cases:

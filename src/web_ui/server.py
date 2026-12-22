@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,13 +20,30 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from src.brain.composite import extract_composite_actions
-from src.brain.memory import HumanResolutionRequest, MemoryEngine, normalize_text_template
+from src.brain.colleague_duty import ColleagueDutyConfig, load_discovered_colleagues
+from src.brain.composite import (
+    deduplicate_actions,
+    expand_multi_uid_actions,
+    extract_clean_uids,
+    extract_composite_actions,
+    merge_llm_with_deterministic_actions,
+    order_actions_safely,
+    sanitize_action_fields,
+)
+from src.brain.memory import (
+    HumanResolutionRequest,
+    MemoryEngine,
+    extract_dynamic_fields_for_intent,
+    normalize_text_template,
+    sort_intents_deduction_first,
+)
 from src.brain.models import (
+    ActionResult,
     BrainDecision,
     CarrierType,
     IncomingMessage,
     MessageCategory,
+    PlannedAction,
     SessionType,
 )
 from src.brain.providers import BaseLLMProvider, LLMError, LLMRequest, LLMResponse, LLMRouter, build_provider
@@ -41,6 +60,7 @@ from src.config import (
     ActionFlowConfig,
     GroupPolicyConfig,
     ProviderConfig,
+    QuickPhraseGroupConfig,
     ReplyGlobalConfig,
     ReplyRuleConfig,
     WebActionsConfig,
@@ -56,21 +76,41 @@ from src.config import (
     update_env_var,
 )
 from src.listener.message_types import detect_carrier_type
+from src.listener.wecom_uia import WeComListener
+from src.ops.catalog_sync import (
+    CACHE_COOKIES_REL,
+    _apply_online_map,
+    discover_chain_for_group,
+    fetch_yinxing_master_and_online,
+    load_cached_master_stores,
+    load_sync_state,
+    probe_stores_online_fast,
+    sync_catalog_with_yinxing,
+)
 from src.ops.listener_manager import ListenerProcessManager
 from src.ops.local_llm import LMStudioController
 from src.ops.runtime import is_paused
 from src.pipeline import AutopilotPipeline
 from src.storage.db import StateStore
-from src.web_actions.browser import PlaywrightExecutor
+from src.web_actions.browser import PlaywrightExecutor, launch_persistent_chromium
 from src.web_actions.flow_runner import register_yaml_flows, simulate_flow_plan
 from src.web_actions.registry import ActionRegistry
 from src.web_actions.sample_actions import register_default_actions
+from src.web_ui.trace_builder import build_trace_view
 
 ENV_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 
 
 class ToggleBoolPayload(BaseModel):
     enabled: bool
+
+
+class RuntimeFlagsPayload(BaseModel):
+    dry_run_writes: bool | None = None
+    shadow_mode: bool | None = None
+    shadow_skip_web_browser: bool | None = None
+    quote_original_message: bool | None = None
+    execution_engine: Literal["api_first", "browser_only"] | None = None
 
 
 class ListenerStartPayload(BaseModel):
@@ -80,6 +120,8 @@ class ListenerStartPayload(BaseModel):
 class ReplyLogicPayload(BaseModel):
     reply_global: ReplyGlobalConfig
     rules: list[ReplyRuleConfig]
+    quick_phrases: list[QuickPhraseGroupConfig] | None = None
+    colleague_duty: ColleagueDutyConfig | None = None
     templates: dict[str, str]
     group_policy: GroupPolicyConfig
     min_confidence: float = Field(ge=0.0, le=1.0)
@@ -127,7 +169,7 @@ class ProviderTestPayload(BaseModel):
 
 class LocalLLMLoadPayload(BaseModel):
     model_key: str = ""
-    context_length: int = 4096
+    context_length: int = 6144
     gpu: str = "max"
     ttl_seconds: int = 0
     enable_channel: bool = True
@@ -178,6 +220,28 @@ class StoreCatalogTestPayload(BaseModel):
     chain_id: str = ""
 
 
+class StoreCatalogAutoSyncPayload(BaseModel):
+    extra_groups: list[str] = Field(default_factory=list)
+    add_to_whitelist: bool = False
+    refresh_existing_chains: bool = True
+    probe_online: bool = True
+    force_browser_refresh: bool = False
+
+
+class ScanWecomGroupsPayload(BaseModel):
+    scroll_pages: int = Field(default=6, ge=0, le=40)
+    scroll_roi: list[float] | None = None
+    notches_per_page: int = Field(default=10, ge=3, le=60)
+    return_to_start: bool = True
+    save_roi_as_default: bool = False
+
+
+class ManualScanStartPayload(BaseModel):
+    scroll_roi: list[float] | None = None
+    save_roi_as_default: bool = False
+    max_duration_seconds: int = Field(default=180, ge=15, le=600)
+
+
 class MemoryCreatePayload(BaseModel):
     memory_type: Literal[
         "sender_store",
@@ -206,6 +270,26 @@ class MemoryTestPayload(BaseModel):
     session_name: str
     sender_name: str = ""
     text: str = ""
+
+
+class HumanReprocessRequest(HumanResolutionRequest):
+    """Human correction + immediate re-recognition & execution (preview / brake / real execute)."""
+
+    corrected_text: str = ""
+    execute_mode: Literal["preview", "brake", "execute"] = "brake"
+    save_memory: bool = True
+    use_llm_fallback: bool = True
+    intent_manually_edited: bool = False
+
+
+class ShadowBatchPayload(BaseModel):
+    action: Literal["resolve", "ignore_case", "ignore_sender", "delete", "confirm_execute"]
+    msg_hashes: list[str] = Field(default_factory=list)
+    queue_ids: list[int] = Field(default_factory=list)
+
+
+class ShadowClearPayload(BaseModel):
+    scope: Literal["ignored", "llm_offline", "resolve_all_pending", "need_human", "shadow_ready", "all"]
 
 
 class _OfflineHeuristicProvider(BaseLLMProvider):
@@ -304,22 +388,28 @@ class _OfflineHeuristicProvider(BaseLLMProvider):
                 raw_text=str(payload),
                 parsed_json=payload,
             )
-        if len(valid_comp) == 1 and valid_comp[0].intent == "yinxing_points_adjust":
+        if len(valid_comp) == 1 and valid_comp[0].intent in (
+            "yinxing_points_adjust",
+            "yinxing_clear_treat",
+            "yinxing_unbind_member",
+            "yinxing_clear_deduct_coupons",
+            "yinxing_select_clear_deduct_coupons",
+        ):
             act0 = valid_comp[0]
             merged_f = {**extracted, **act0.fields}
-            flow = self._flows["yinxing_points_adjust"]
+            flow = self._flows[act0.intent]
             missing = [req.label or req.name for req in flow.required_fields if not merged_f.get(req.name)]
-            if not merged_f.get("points_delta") and not merged_f.get("target_points"):
+            if act0.intent == "yinxing_points_adjust" and not merged_f.get("points_delta") and not merged_f.get("target_points"):
                 missing.append("增减积分数或目标积分")
             payload = BrainDecision(
                 message_category=MessageCategory.ACTIONABLE,
-                intent="yinxing_points_adjust",
+                intent=act0.intent,
                 confidence=0.91,
                 fields=merged_f,
                 actions=[act0.model_copy(update={"fields": merged_f})],
                 missing_fields=missing,
                 need_human=False,
-                reason="离线规则模拟识别为【银杏·补扣/修改积分】",
+                reason=f"离线规则模拟识别为【{flow.title or act0.intent}】",
             ).model_dump()
             return LLMResponse(
                 provider_name="offline-simulator",
@@ -551,6 +641,8 @@ def create_app(project_root: Path | None = None) -> FastAPI:
             "group_require_at_me": settings.group_policy.require_at_me,
             "dry_run_writes": settings.web_actions.dry_run_writes,
             "shadow_skip_web_browser": settings.web_actions.shadow_skip_web_browser,
+            "execution_engine": settings.web_actions.execution_engine,
+            "quote_original_message": settings.sender.quote_original_message,
             "whitelist_counts": {
                 "group_exact": len(settings.whitelist.group.exact),
                 "group_regex": len(settings.whitelist.group.regex),
@@ -579,6 +671,40 @@ def create_app(project_root: Path | None = None) -> FastAPI:
         save_settings_yaml(root, raw)
         return {"ok": True, "shadow_mode": payload.enabled}
 
+    @app.post("/api/control/runtime-flags")
+    def api_update_runtime_flags(payload: RuntimeFlagsPayload):
+        """Instant 1-click toggle for brake mode (dry_run_writes), shadow_mode, live Yinxing browser, and quote-reply."""
+        raw = load_raw_settings_yaml(root)
+        if payload.shadow_mode is not None:
+            raw.setdefault("app", {})["shadow_mode"] = payload.shadow_mode
+        if payload.dry_run_writes is not None:
+            raw.setdefault("web_actions", {})["dry_run_writes"] = payload.dry_run_writes
+        if payload.shadow_skip_web_browser is not None:
+            raw.setdefault("web_actions", {})["shadow_skip_web_browser"] = payload.shadow_skip_web_browser
+        if payload.execution_engine is not None:
+            raw.setdefault("web_actions", {})["execution_engine"] = payload.execution_engine
+        if payload.quote_original_message is not None:
+            raw.setdefault("sender", {})["quote_original_message"] = payload.quote_original_message
+        save_settings_yaml(root, raw)
+        fresh = get_settings()
+        return {
+            "ok": True,
+            "shadow_mode": fresh.app.shadow_mode,
+            "dry_run_writes": fresh.web_actions.dry_run_writes,
+            "shadow_skip_web_browser": fresh.web_actions.shadow_skip_web_browser,
+            "execution_engine": fresh.web_actions.execution_engine,
+            "quote_original_message": fresh.sender.quote_original_message,
+        }
+
+    @app.post("/api/web-actions/test-api")
+    def api_test_yinxing_direct_api():
+        """Read-only connectivity & login test (`GET /api/auth/me`) for Yinxing direct API mode."""
+        from src.web_actions.yinxing_api_client import YinxingDirectApiClient
+
+        settings = get_settings()
+        client = YinxingDirectApiClient(settings)
+        return client.check_health(try_refresh=True)
+
     @app.post("/api/control/pause")
     def api_toggle_pause(payload: ToggleBoolPayload):
         settings = get_settings()
@@ -593,9 +719,13 @@ def create_app(project_root: Path | None = None) -> FastAPI:
     def api_get_reply_logic():
         settings = get_settings()
         reg = register_yaml_flows(register_default_actions(ActionRegistry()), settings.action_flows)
+        discovered = load_discovered_colleagues(root / "data" / "discovered_colleagues.json")
         return {
             "reply_global": settings.reply_global.model_dump(),
             "rules": [r.model_dump() for r in settings.reply_rules],
+            "quick_phrases": [qp.model_dump() for qp in settings.quick_phrases],
+            "colleague_duty": settings.store_aliases.colleague_duty.model_dump(),
+            "discovered_colleagues": discovered,
             "templates": settings.replies,
             "group_policy": settings.group_policy.model_dump(),
             "min_confidence": settings.llm.min_confidence,
@@ -611,7 +741,14 @@ def create_app(project_root: Path | None = None) -> FastAPI:
             reply_global=payload.reply_global,
             rules=payload.rules,
             templates=payload.templates,
+            quick_phrases=payload.quick_phrases,
         )
+        if payload.colleague_duty is not None:
+            cur_settings = get_settings()
+            cur_aliases = cur_settings.store_aliases.model_copy(
+                update={"colleague_duty": payload.colleague_duty}
+            )
+            save_store_aliases_yaml(root, cur_aliases)
         raw = load_raw_settings_yaml(root)
         raw["group_policy"] = payload.group_policy.model_dump()
         raw.setdefault("llm", {})
@@ -776,41 +913,37 @@ def create_app(project_root: Path | None = None) -> FastAPI:
 
     @app.post("/api/store-catalog/fetch-yinxing")
     def api_fetch_yinxing_stores(payload: StoreCatalogFetchYinxingPayload):
-        """Fetch store list from Yinxing Web /api/account/stores (and probe online status)."""
+        """Fetch store list from Yinxing Web /api/account/stores (fast cookie httpx first, Playwright fallback)."""
         settings = get_settings()
-        base_url = (settings.web_actions.base_url or "http://8.156.41.136:8445").rstrip("/")
-        profile_dir = root / settings.web_actions.user_data_dir
-        profile_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            from playwright.sync_api import sync_playwright  # type: ignore
+        master, _, err = fetch_yinxing_master_and_online(
+            settings,
+            probe_stores=None,
+            force_browser_refresh=False,
+        )
+        if err or not master:
+            return {"ok": False, "reason": err or "未能拉取到银杏门店清单"}
 
-            with sync_playwright() as p:
-                ctx = p.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir),
-                    headless=True,
+        kw_tokens = [t for t in re.split(r"[\s,，]+", (payload.filter_keyword or "").strip()) if t]
+        sid_filter = (payload.filter_server_id or "").strip()
+        stores: list[CatalogStore] = []
+        for s in master:
+            if sid_filter and s.server_id.strip() != sid_filter:
+                continue
+            hay = f"{s.name} {s.city} {s.mch_id} {s.server_id}".lower()
+            if kw_tokens and not all(t.lower() in hay for t in kw_tokens):
+                continue
+            stores.append(s.model_copy(deep=True))
+
+        if payload.probe_online and stores:
+            probed = probe_stores_online_fast(settings, stores)
+            if not probed:
+                _, online_map, _ = fetch_yinxing_master_and_online(
+                    settings,
+                    probe_stores=stores,
+                    force_browser_refresh=True,
                 )
-                try:
-                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                    resp = page.request.get(f"{base_url}/api/account/stores?limit=50000", timeout=15000)
-                    if resp.status == 401:
-                        return {
-                            "ok": False,
-                            "reason": "银杏网页版未登录或登录已过期，请先用非无头模式登录一次银杏网页版以保存登录态到 browser_profile/",
-                        }
-                    if resp.status != 200:
-                        return {"ok": False, "reason": f"银杏接口返回 HTTP {resp.status}"}
-                    raw_text = resp.text()
-                    stores = parse_stores_import(
-                        raw_text,
-                        filter_keyword=payload.filter_keyword,
-                        filter_server_id=payload.filter_server_id,
-                    )
-                    if payload.probe_online and stores:
-                        _probe_stores_online_in_page(page, base_url, stores)
-                finally:
-                    ctx.close()
-        except Exception as exc:
-            return {"ok": False, "reason": f"拉取失败（也可直接从银杏页面复制/导出 JSON 或 CSV 粘贴导入）：{exc}"}
+                if online_map:
+                    _apply_online_map(stores, online_map)
 
         dominant_srv, server_stats = analyze_chain_servers(stores)
         return {
@@ -823,29 +956,23 @@ def create_app(project_root: Path | None = None) -> FastAPI:
 
     @app.post("/api/store-catalog/check-online")
     def api_check_chain_online(payload: StoreCatalogCheckOnlinePayload):
-        """Probe live online status for stores in a chain via Yinxing /api/account/stores/online."""
+        """Probe live online status for stores in a chain (fast cookie httpx first, Playwright fallback)."""
         settings = get_settings()
-        base_url = (settings.web_actions.base_url or "http://8.156.41.136:8445").rstrip("/")
-        profile_dir = root / settings.web_actions.user_data_dir
-        profile_dir.mkdir(parents=True, exist_ok=True)
         stores = [CatalogStore.model_validate(s.model_dump()) for s in payload.stores]
         if not stores:
             return {"ok": True, "dominant_server_id": "", "server_stats": [], "stores": []}
-        try:
-            from playwright.sync_api import sync_playwright  # type: ignore
 
-            with sync_playwright() as p:
-                ctx = p.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir),
-                    headless=True,
-                )
-                try:
-                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                    _probe_stores_online_in_page(page, base_url, stores)
-                finally:
-                    ctx.close()
-        except Exception as exc:
-            return {"ok": False, "reason": f"在线检测失败（请确认已登录银杏网页版）：{exc}"}
+        probed = probe_stores_online_fast(settings, stores)
+        if not probed:
+            _, online_map, err = fetch_yinxing_master_and_online(
+                settings,
+                probe_stores=stores,
+                force_browser_refresh=True,
+            )
+            if err and not online_map:
+                return {"ok": False, "reason": err}
+            if online_map:
+                _apply_online_map(stores, online_map)
 
         dominant_srv, server_stats = analyze_chain_servers(stores)
         return {
@@ -853,6 +980,424 @@ def create_app(project_root: Path | None = None) -> FastAPI:
             "dominant_server_id": dominant_srv,
             "server_stats": [s.model_dump() for s in server_stats],
             "stores": [s.model_dump() for s in stores],
+        }
+
+    @app.get("/api/store-catalog/sync-status")
+    def api_store_catalog_sync_status():
+        settings = get_settings()
+        cat = settings.store_catalog
+        all_stores = [st for ch in cat.chains for st in ch.stores]
+        _, cache_meta = load_cached_master_stores(root)
+        sync_state = load_sync_state(root)
+        return {
+            "auto_sync_enabled": cat.auto_sync_enabled,
+            "auto_sync_interval_hours": cat.auto_sync_interval_hours,
+            "auto_bind_new_groups": cat.auto_bind_new_groups,
+            "has_cached_cookies": (root / CACHE_COOKIES_REL).exists(),
+            "cache_total": cache_meta.get("total", 0),
+            "cache_fetched_at": cache_meta.get("fetched_at", ""),
+            "chain_count": len(cat.chains),
+            "store_count": len(all_stores),
+            "online_store_count": sum(1 for s in all_stores if s.is_online is True),
+            "offline_store_count": sum(1 for s in all_stores if s.is_online is False),
+            "unknown_store_count": sum(1 for s in all_stores if s.is_online is None),
+            "last_sync": sync_state,
+        }
+
+    @app.post("/api/store-catalog/auto-sync")
+    def api_store_catalog_auto_sync(payload: StoreCatalogAutoSyncPayload):
+        """One-click full automatic store catalog sync + live online probe + optional new-group onboarding."""
+        res = sync_catalog_with_yinxing(
+            root,
+            extra_groups=payload.extra_groups,
+            add_extra_groups_to_whitelist=payload.add_to_whitelist,
+            refresh_existing_chains=payload.refresh_existing_chains,
+            probe_online=payload.probe_online,
+            force_browser_refresh=payload.force_browser_refresh,
+        )
+        # Keep whitelist backup file in sync if new groups were onboarded into whitelist
+        if res.get("ok") and res.get("added_whitelist_count", 0) > 0:
+            backup_path = root / "data" / "whitelist_full_backup.yaml"
+            if backup_path.exists():
+                try:
+                    import yaml as _yaml
+
+                    raw = load_raw_settings_yaml(root)
+                    backup_path.write_text(
+                        _yaml.safe_dump({"whitelist": raw.get("whitelist", {})}, allow_unicode=True, sort_keys=False),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+        return res
+
+    @app.post("/api/store-catalog/wecom-preview")
+    def api_store_catalog_wecom_preview():
+        """Capture clean offscreen WeCom window screenshot + default session_list ROI for visual range picker."""
+        import cv2  # type: ignore
+
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            listener = WeComListener(settings, store)
+            res = listener.capture_session_list_preview()
+        except Exception as exc:
+            return {"ok": False, "reason": f"截取企业微信画面失败：{exc}"}
+        finally:
+            store.close()
+
+        if not res.get("ok"):
+            return {"ok": False, "reason": res.get("reason") or "未读取到企业微信画面"}
+
+        out_dir = root / "logs" / "calibration"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / "wecom_scan_preview.png"
+        cv2.imwrite(str(out_path), res["window_bgr"])
+        return {
+            "ok": True,
+            "image_url": f"/api/store-catalog/wecom-preview-image?t={int(__import__('time').time() * 1000)}",
+            "width": res["width"],
+            "height": res["height"],
+            "default_roi": res["default_roi"],
+        }
+
+    @app.get("/api/store-catalog/wecom-preview-image", include_in_schema=False)
+    def api_store_catalog_wecom_preview_image():
+        path = root / "logs" / "calibration" / "wecom_scan_preview.png"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="尚未截取企业微信滑动预览图")
+        return FileResponse(path, media_type="image/png")
+
+    def _annotate_scanned_titles(settings, titles: list[str]) -> tuple[list[dict[str, Any]], int]:
+        matcher = StoreCatalogMatcher(settings.store_catalog)
+        master_stores, _ = load_cached_master_stores(root)
+        items: list[dict[str, Any]] = []
+        for title in titles:
+            in_wl = settings.whitelist.match_session(title) is not None
+            bound = matcher.find_chain_for_group(title)
+            preview_chain_name = ""
+            preview_store_count = 0
+            if bound is None and master_stores:
+                cand = discover_chain_for_group(title, master_stores)
+                if cand is not None:
+                    preview_chain_name = cand.name
+                    preview_store_count = len(cand.stores)
+            items.append(
+                {
+                    "session_name": title,
+                    "in_whitelist": in_wl,
+                    "has_catalog_chain": bound is not None,
+                    "chain_id": bound.id if bound is not None else "",
+                    "chain_name": bound.name if bound is not None else "",
+                    "preview_chain_name": preview_chain_name,
+                    "preview_store_count": preview_store_count,
+                }
+            )
+        new_cnt = sum(1 for g in items if not g["in_whitelist"] or not g["has_catalog_chain"])
+        return items, new_cnt
+
+    # Manual-scroll live recorder state (lets the user scroll WeCom manually at their own pace!)
+    manual_scan_lock = threading.Lock()
+    manual_scan_state: dict[str, Any] = {
+        "active": False,
+        "started_mono": 0.0,
+        "max_duration": 180.0,
+        "frames_captured": 0,
+        "roi_used": [],
+        "titles": [],
+        "seen_keys": set(),
+        "recent_added": [],
+        "last_error": "",
+        "stop_event": None,
+        "thread": None,
+    }
+
+    def _stop_manual_scan_thread() -> None:
+        with manual_scan_lock:
+            ev = manual_scan_state.get("stop_event")
+            th = manual_scan_state.get("thread")
+            manual_scan_state["active"] = False
+        if ev is not None:
+            ev.set()
+        if th is not None and th.is_alive():
+            th.join(timeout=2.5)
+
+    @app.get("/api/store-catalog/synced-groups")
+    def api_store_catalog_synced_groups():
+        """List all synced/whitelisted WeCom groups and bound chains with store & online counts."""
+        settings = get_settings()
+        matcher = StoreCatalogMatcher(settings.store_catalog)
+        exact_groups = list(settings.whitelist.group.exact or [])
+        regex_patterns = list(settings.whitelist.group.regex or [])
+
+        items: list[dict[str, Any]] = []
+        covered_chain_ids: set[str] = set()
+
+        for g in exact_groups:
+            bound = matcher.find_chain_for_group(g)
+            store_cnt = len(bound.stores) if bound else 0
+            online_cnt = sum(1 for s in (bound.stores if bound else []) if s.is_online is True)
+            offline_cnt = sum(1 for s in (bound.stores if bound else []) if s.is_online is False)
+            if bound is not None:
+                covered_chain_ids.add(bound.id)
+            items.append(
+                {
+                    "session_name": g,
+                    "source": "exact_whitelist",
+                    "in_whitelist": True,
+                    "has_catalog_chain": bound is not None,
+                    "chain_id": bound.id if bound else "",
+                    "chain_name": bound.name if bound else "",
+                    "brand": bound.brand if bound else "",
+                    "city": bound.city if bound else "",
+                    "store_count": store_cnt,
+                    "online_count": online_cnt,
+                    "offline_count": offline_cnt,
+                }
+            )
+
+        # Also show chains whose groups are covered via whitelist regex (or catalog-only) so user sees ALL 73 chains!
+        for ch in settings.store_catalog.chains:
+            if ch.id in covered_chain_ids:
+                continue
+            sample_title = " / ".join(ch.group_patterns[:2]) if ch.group_patterns else ch.name
+            regex_hit = any(
+                settings.whitelist.match_session(f"【VIP】【{pat}】售后群") is not None
+                for pat in (ch.group_patterns or [ch.brand or ch.name])
+                if pat
+            )
+            items.append(
+                {
+                    "session_name": sample_title,
+                    "source": "regex_chain" if regex_hit else "catalog_only",
+                    "in_whitelist": regex_hit,
+                    "has_catalog_chain": True,
+                    "chain_id": ch.id,
+                    "chain_name": ch.name,
+                    "brand": ch.brand,
+                    "city": ch.city,
+                    "store_count": len(ch.stores),
+                    "online_count": sum(1 for s in ch.stores if s.is_online is True),
+                    "offline_count": sum(1 for s in ch.stores if s.is_online is False),
+                }
+            )
+
+        bound_exact = sum(1 for x in items if x["source"] == "exact_whitelist" and x["has_catalog_chain"])
+        unbound_exact = sum(1 for x in items if x["source"] == "exact_whitelist" and not x["has_catalog_chain"])
+        return {
+            "ok": True,
+            "exact_whitelist_count": len(exact_groups),
+            "regex_whitelist_count": len(regex_patterns),
+            "bound_exact_count": bound_exact,
+            "unbound_exact_count": unbound_exact,
+            "total_chains": len(settings.store_catalog.chains),
+            "total_items": len(items),
+            "items": items,
+        }
+
+    @app.post("/api/store-catalog/manual-scan/start")
+    def api_manual_scan_start(payload: ManualScanStartPayload | None = Body(default=None)):
+        """Start continuous offscreen PrintWindow recording while the user manually scrolls WeCom."""
+        req = payload or ManualScanStartPayload()
+        _stop_manual_scan_thread()
+
+        settings = get_settings()
+        # Capture frame 0 synchronously so we fail fast if WeCom is minimized/not found
+        init_store = get_store(settings)
+        try:
+            init_listener = WeComListener(settings, init_store)
+            first = init_listener.scan_single_frame_titles(
+                scroll_roi=req.scroll_roi,
+                include_open_header=False,
+            )
+        except Exception as exc:
+            return {"ok": False, "reason": f"启动手动滑动录制失败：{exc}"}
+        finally:
+            init_store.close()
+
+        if not first.get("ok"):
+            return {"ok": False, "reason": first.get("reason") or "未读取到企业微信画面，请先从任务栏还原企微窗口（无需置顶）"}
+
+        roi_used = list(first.get("roi_used") or [])
+        if req.save_roi_as_default and len(roi_used) == 4:
+            try:
+                sel = dict(settings.uia_selectors or {})
+                sel.setdefault("rois", {})["session_list"] = [round(float(v), 4) for v in roi_used]
+                save_uia_selectors_yaml(root, sel)
+            except Exception:
+                pass
+
+        stop_event = threading.Event()
+        init_titles = list(first.get("titles") or [])
+        init_keys = {WeComListener._scanned_title_key(t) for t in init_titles}
+
+        with manual_scan_lock:
+            manual_scan_state.update(
+                {
+                    "active": True,
+                    "started_mono": time.monotonic(),
+                    "max_duration": float(req.max_duration_seconds),
+                    "frames_captured": 1,
+                    "roi_used": roi_used,
+                    "titles": list(init_titles),
+                    "seen_keys": set(init_keys),
+                    "recent_added": list(init_titles[-6:]),
+                    "last_error": "",
+                    "stop_event": stop_event,
+                }
+            )
+
+        def _record_loop() -> None:
+            loop_settings = get_settings()
+            loop_store = get_store(loop_settings)
+            try:
+                listener = WeComListener(loop_settings, loop_store)
+                while not stop_event.is_set():
+                    with manual_scan_lock:
+                        elapsed = time.monotonic() - float(manual_scan_state["started_mono"])
+                        max_dur = float(manual_scan_state["max_duration"])
+                    if elapsed >= max_dur:
+                        break
+                    try:
+                        frame = listener.scan_single_frame_titles(
+                            scroll_roi=roi_used or req.scroll_roi,
+                            include_open_header=False,
+                        )
+                        if frame.get("ok"):
+                            new_here: list[str] = []
+                            with manual_scan_lock:
+                                manual_scan_state["frames_captured"] = int(manual_scan_state["frames_captured"]) + 1
+                                manual_scan_state["last_error"] = ""
+                                for t in frame.get("titles") or []:
+                                    k = WeComListener._scanned_title_key(t)
+                                    if k and k not in manual_scan_state["seen_keys"]:
+                                        manual_scan_state["seen_keys"].add(k)
+                                        manual_scan_state["titles"].append(t)
+                                        new_here.append(t)
+                                if new_here:
+                                    manual_scan_state["recent_added"] = (
+                                        list(manual_scan_state["recent_added"]) + new_here
+                                    )[-8:]
+                        else:
+                            with manual_scan_lock:
+                                manual_scan_state["last_error"] = str(frame.get("reason") or "")
+                    except Exception as loop_exc:
+                        with manual_scan_lock:
+                            manual_scan_state["last_error"] = str(loop_exc)
+                    stop_event.wait(0.32)
+            finally:
+                loop_store.close()
+                with manual_scan_lock:
+                    manual_scan_state["active"] = False
+
+        th = threading.Thread(target=_record_loop, name="wecom-manual-scroll-scan", daemon=True)
+        with manual_scan_lock:
+            manual_scan_state["thread"] = th
+        th.start()
+
+        items, new_cnt = _annotate_scanned_titles(settings, init_titles)
+        return {
+            "ok": True,
+            "active": True,
+            "frames_captured": 1,
+            "count": len(items),
+            "new_count": new_cnt,
+            "roi_used": roi_used,
+            "recent_added": list(init_titles[-6:]),
+        }
+
+    @app.get("/api/store-catalog/manual-scan/status")
+    def api_manual_scan_status():
+        settings = get_settings()
+        with manual_scan_lock:
+            active = bool(manual_scan_state["active"])
+            elapsed = round(time.monotonic() - float(manual_scan_state["started_mono"]), 1) if manual_scan_state["started_mono"] else 0.0
+            frames = int(manual_scan_state["frames_captured"])
+            titles = list(manual_scan_state["titles"])
+            recent = list(manual_scan_state["recent_added"])
+            roi_used = list(manual_scan_state["roi_used"])
+            last_error = str(manual_scan_state["last_error"] or "")
+        items, new_cnt = _annotate_scanned_titles(settings, titles)
+        return {
+            "ok": True,
+            "active": active,
+            "elapsed_seconds": elapsed,
+            "frames_captured": frames,
+            "count": len(items),
+            "new_count": new_cnt,
+            "roi_used": roi_used,
+            "recent_added": recent,
+            "last_error": last_error,
+        }
+
+    @app.post("/api/store-catalog/manual-scan/stop")
+    def api_manual_scan_stop():
+        _stop_manual_scan_thread()
+        settings = get_settings()
+        with manual_scan_lock:
+            frames = int(manual_scan_state["frames_captured"])
+            titles = list(manual_scan_state["titles"])
+            roi_used = list(manual_scan_state["roi_used"])
+        items, new_cnt = _annotate_scanned_titles(settings, titles)
+        return {
+            "ok": True,
+            "active": False,
+            "count": len(items),
+            "new_count": new_cnt,
+            "pages_scanned": frames,
+            "scroll_steps": max(0, frames - 1),
+            "reached_bottom": False,
+            "manual_mode": True,
+            "roi_used": roi_used,
+            "groups": items,
+        }
+
+    @app.post("/api/store-catalog/scan-wecom-groups")
+    def api_scan_wecom_groups(payload: ScanWecomGroupsPayload | None = Body(default=None)):
+        """Offscreen PrintWindow + background WM_MOUSEWHEEL scan of WeCom session list across chosen scroll range."""
+        req = payload or ScanWecomGroupsPayload(scroll_pages=0)
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            listener = WeComListener(settings, store)
+            scan_res = listener.scan_session_list_with_scroll(
+                scroll_pages=req.scroll_pages,
+                scroll_roi=req.scroll_roi,
+                notches_per_page=req.notches_per_page,
+                return_to_start=req.return_to_start,
+            )
+        except Exception as exc:
+            return {"ok": False, "reason": f"扫描企微窗口失败（请确认企业微信已打开未最小化）：{exc}", "groups": []}
+        finally:
+            store.close()
+
+        if not scan_res.get("ok"):
+            return {
+                "ok": False,
+                "reason": scan_res.get("reason") or "未读取到企业微信可见会话列表（请确认企业微信窗口已打开且未最小化）",
+                "groups": [],
+            }
+
+        roi_used = scan_res.get("roi_used") or []
+        if req.save_roi_as_default and len(roi_used) == 4:
+            try:
+                sel = dict(settings.uia_selectors or {})
+                sel.setdefault("rois", {})["session_list"] = [round(float(v), 4) for v in roi_used]
+                save_uia_selectors_yaml(root, sel)
+            except Exception:
+                pass
+
+        titles = list(scan_res.get("titles") or [])
+        items, new_cnt = _annotate_scanned_titles(settings, titles)
+        return {
+            "ok": True,
+            "count": len(items),
+            "new_count": new_cnt,
+            "pages_scanned": scan_res.get("pages_scanned", 1),
+            "scroll_steps": scan_res.get("scroll_steps", 0),
+            "reached_bottom": bool(scan_res.get("reached_bottom", False)),
+            "roi_used": roi_used,
+            "groups": items,
         }
 
     @app.post("/api/store-catalog/test")
@@ -1174,16 +1719,322 @@ def create_app(project_root: Path | None = None) -> FastAPI:
         )
         try:
             outcome = pipeline.handle_message(msg)
+            out_dict = outcome.model_dump()
+            sim_trace = build_trace_view(
+                {
+                    "rowid": None,
+                    "msg_hash": msg.msg_hash,
+                    "session_name": msg.session_name,
+                    "session_type": msg.session_type.value,
+                    "sender_name": msg.sender_name,
+                    "carrier_type": carrier.value,
+                    "content_preview": msg.text,
+                    "created_at": "",
+                    "updated_at": "",
+                    "status": outcome.status,
+                    "intent": outcome.decision.intent if outcome.decision else "",
+                    "confidence": outcome.decision.confidence if outcome.decision else None,
+                    "reply_text": outcome.reply_text or "",
+                },
+                brain_audit={
+                    "status": outcome.status,
+                    "provider_used": outcome.provider_used or ("offline_rule_test" if use_offline else "live_llm"),
+                    "decision": out_dict.get("decision"),
+                    "action_result": out_dict.get("action_result"),
+                    "action_results": out_dict.get("action_results") or [],
+                    "reason": outcome.reason,
+                },
+                sender_audit={
+                    "shadow": outcome.status == "shadow_ready",
+                    "sent": False,
+                    "reason": "沙盒模拟（未发送）",
+                },
+            )
             return {
                 "simulator_engine": "offline_rule_test" if use_offline else "live_llm",
                 "detected_carrier": carrier.value,
-                "outcome": outcome.model_dump(),
+                "outcome": out_dict,
+                "trace": sim_trace,
             }
         finally:
             pipeline.action_executor.close()
             store.close()
             if not payload.save_to_db:
                 mem_store.close()
+
+    @app.get("/api/shadow-feed")
+    def api_shadow_feed(
+        status: str = "actionable",
+        q: str = "",
+        limit: int = 40,
+        composite_only: bool = False,
+        hide_llm_offline: bool = False,
+        only_unresolved: bool = False,
+        subfilter: str = "all",
+        intent: str = "",
+        since_minutes: int = 0,
+    ):
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            sf = (subfilter or "all").strip().lower()
+            effective_hide_offline = False if sf == "llm_offline" else hide_llm_offline
+            need_wider = effective_hide_offline or only_unresolved or sf != "all"
+            fetch_limit = min(500, max(limit * 4, 240)) if need_wider else max(1, min(limit, 250))
+            pairs = store.list_messages_with_audits(
+                limit=fetch_limit,
+                status=status or "actionable",
+                search=q or None,
+                composite_only=composite_only,
+                intent_filter=intent or None,
+                since_minutes=since_minutes if since_minutes > 0 else None,
+            )
+            traces: list[dict[str, Any]] = []
+            hidden_offline_count = 0
+            for msg_row, audits in pairs:
+                trace = build_trace_view(
+                    msg_row,
+                    brain_audit=audits.get("brain_processed"),
+                    sender_audit=audits.get("sender"),
+                    human_item=audits.get("_human_queue"),
+                )
+                if effective_hide_offline and trace.get("is_llm_offline_error"):
+                    hidden_offline_count += 1
+                    continue
+                if only_unresolved and trace.get("outcome_kind") in ("need_human", "awaiting_confirm"):
+                    hq_info = trace.get("human_queue") or {}
+                    if hq_info.get("resolved"):
+                        continue
+
+                # Sub-category quick filter chips
+                if sf != "all":
+                    gate_code = str((trace.get("gate") or {}).get("code") or "")
+                    reason_txt = str(trace.get("reason") or "")
+                    okind = str(trace.get("outcome_kind") or "")
+                    if sf == "dry_run_brake":
+                        if okind != "awaiting_confirm":
+                            continue
+                    elif sf == "store_ambiguous":
+                        if not (gate_code == "store_ambiguous" or "歧义" in reason_txt or "门店定位" in reason_txt or "未找到门店" in reason_txt):
+                            continue
+                    elif sf == "image_check":
+                        if not (
+                            trace.get("carrier_type") == "image"
+                            or "图片" in reason_txt
+                            or "原图" in reason_txt
+                            or "缩略图" in reason_txt
+                        ):
+                            continue
+                    elif sf == "risk_or_inquiry":
+                        if not (
+                            gate_code in ("risk_blocked", "refund_blocked", "inquiry_escalated", "no_netfee_group")
+                            or any(k in reason_txt for k in ("退款", "查询", "风控", "高危", "敏感词", "非自动工单"))
+                        ):
+                            continue
+                    elif sf == "fast_rule":
+                        if str(trace.get("provider_used") or "") != "fast_rule":
+                            continue
+                    elif sf == "llm_offline":
+                        if not trace.get("is_llm_offline_error"):
+                            continue
+
+                traces.append(trace)
+                if len(traces) >= limit:
+                    break
+
+            counts = store.get_shadow_feed_counts()
+            local_ctrl = get_local_llm_controller(settings)
+            local_st = local_ctrl.get_status(include_downloaded=False, use_cache=True)
+            return {
+                "shadow_mode": settings.app.shadow_mode,
+                "shadow_skip_web_browser": settings.web_actions.shadow_skip_web_browser,
+                "dry_run_writes": settings.web_actions.dry_run_writes,
+                "execution_engine": settings.web_actions.execution_engine,
+                "quote_original_message": settings.sender.quote_original_message,
+                "paused": is_paused(root / settings.app.pause_file),
+                "listener": listener_manager.get_status(check_window=False, max_log_lines=10),
+                "local_llm": local_st,
+                "counts": counts,
+                "hidden_offline_count": hidden_offline_count,
+                "available_intents": [
+                    {"name": f.name, "title": f.title or f.name}
+                    for f in settings.action_flows
+                    if f.enabled
+                ],
+                "traces": traces,
+            }
+        finally:
+            store.close()
+
+    @app.post("/api/shadow-feed/clear")
+    def api_shadow_feed_clear(payload: ShadowClearPayload):
+        """Safely archive pending human items or clear historical shadow-feed logs (never deletes learned_memories)."""
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            if payload.scope == "resolve_all_pending":
+                n = store.resolve_all_pending_human()
+                return {
+                    "ok": True,
+                    "scope": payload.scope,
+                    "resolved_count": n,
+                    "message": f"已一键归档 {n} 条待处理人工记录（历史日志与学习记忆均保留）",
+                    "counts": store.get_shadow_feed_counts(),
+                }
+            res = store.clear_messages_by_scope(payload.scope)
+            return {
+                "ok": True,
+                "scope": payload.scope,
+                **res,
+                "message": f"已清空 {res['deleted_messages']} 条消息记录、{res['deleted_human']} 条关联队列（长期记忆已保留）",
+                "counts": store.get_shadow_feed_counts(),
+            }
+        finally:
+            store.close()
+
+    @app.post("/api/shadow-feed/batch")
+    def api_shadow_feed_batch(payload: ShadowBatchPayload):
+        """Batch operations on checked shadow-feed records: resolve / ignore_case / ignore_sender / delete / confirm_execute."""
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            clean_hashes = list(dict.fromkeys(h.strip() for h in payload.msg_hashes if h and h.strip()))
+            clean_qids = list(dict.fromkeys(int(q) for q in payload.queue_ids if int(q) > 0))
+
+            if payload.action == "delete":
+                # Also resolve hashes for any provided queue_ids
+                for qid in clean_qids:
+                    it = store.get_human_item(qid)
+                    if it and it.get("msg_hash") and it["msg_hash"] not in clean_hashes:
+                        clean_hashes.append(str(it["msg_hash"]))
+                res = store.delete_messages_by_hashes(clean_hashes)
+                return {
+                    "ok": True,
+                    "action": "delete",
+                    "affected": res["deleted_messages"],
+                    **res,
+                    "message": f"已批量删除 {res['deleted_messages']} 条记录",
+                    "counts": store.get_shadow_feed_counts(),
+                }
+
+            # Resolve target human_queue items from queue_ids + msg_hashes
+            target_items: dict[int, dict[str, Any]] = {}
+            for qid in clean_qids:
+                it = store.get_human_item(qid)
+                if it is not None:
+                    target_items[int(it["id"])] = it
+            for mh in clean_hashes:
+                it = store.get_human_item_by_msg_hash(mh)
+                if it is not None:
+                    target_items[int(it["id"])] = it
+
+            if payload.action == "confirm_execute":
+                results_detail: list[dict[str, Any]] = []
+                succeeded = 0
+                skipped = 0
+                failed = 0
+                for qid, it in target_items.items():
+                    if it.get("resolved"):
+                        skipped += 1
+                        continue
+                    ctx = dict(it.get("context") or {})
+                    ar0 = ctx.get("action_result") if isinstance(ctx.get("action_result"), dict) else {}
+                    ars = ctx.get("action_results") if isinstance(ctx.get("action_results"), list) else []
+                    is_braked = bool(
+                        ar0.get("dry_run") is True
+                        or ar0.get("dry_run_stopped")
+                        or any(isinstance(a, dict) and (a.get("dry_run") is True or a.get("dry_run_stopped")) for a in ars)
+                        or "dry_run_writes=true" in str(it.get("reason") or "")
+                    )
+                    if not is_braked:
+                        skipped += 1
+                        continue
+                    try:
+                        # Reuse exact confirm-execute endpoint logic safely
+                        exec_res = api_confirm_execute_human(qid)
+                        if exec_res.get("ok"):
+                            succeeded += 1
+                        else:
+                            failed += 1
+                        results_detail.append({"queue_id": qid, **exec_res})
+                    except Exception as exc:
+                        failed += 1
+                        results_detail.append({"queue_id": qid, "ok": False, "reason": str(exc)})
+                return {
+                    "ok": failed == 0,
+                    "action": "confirm_execute",
+                    "succeeded": succeeded,
+                    "failed": failed,
+                    "skipped": skipped,
+                    "details": results_detail,
+                    "message": f"批量提交完成：成功 {succeeded} 条，失败 {failed} 条，跳过非刹车/已处理 {skipped} 条",
+                    "counts": store.get_shadow_feed_counts(),
+                }
+
+            # resolve / ignore_case / ignore_sender
+            mem_engine = MemoryEngine(store)
+            mode_map = {
+                "resolve": "just_resolve",
+                "ignore_case": "ignore_case",
+                "ignore_sender": "ignore_sender",
+            }
+            res_mode = mode_map[payload.action]
+            affected = 0
+            memories_created = 0
+            for qid, it in target_items.items():
+                if it.get("resolved"):
+                    continue
+                req = HumanResolutionRequest(
+                    resolution_mode=res_mode,  # type: ignore[arg-type]
+                    scope="group",
+                    note=f"影子实况批量操作：{res_mode}",
+                )
+                created = mem_engine.learn_from_human_resolution(queue_item=it, req=req) if res_mode != "just_resolve" else []
+                memories_created += len(created)
+                store.resolve_human_item(
+                    qid,
+                    resolution={
+                        "resolution_mode": res_mode,
+                        "batch": True,
+                        "created_memory_ids": [m["id"] for m in created],
+                    },
+                )
+                affected += 1
+
+            # If user selected non-human-queue cards for ignore_sender, also create ignore_sender memory directly
+            if payload.action == "ignore_sender" and affected == 0 and clean_hashes:
+                seen_senders: set[tuple[str, str]] = set()
+                for mh in clean_hashes:
+                    m = store.get_message(mh)
+                    if not m:
+                        continue
+                    sn = str(m.get("sender_name") or "").strip()
+                    gn = str(m.get("session_name") or "").strip()
+                    if sn and sn != "群成员" and (gn, sn) not in seen_senders:
+                        seen_senders.add((gn, sn))
+                        store.upsert_memory(
+                            memory_type="ignore_sender",
+                            scope_group=gn,
+                            sender_name=sn,
+                            resolved_category="ignore",
+                            note="影子实况批量忽略发件人",
+                        )
+                        memories_created += 1
+                        affected += 1
+
+            return {
+                "ok": True,
+                "action": payload.action,
+                "affected": affected,
+                "memories_created": memories_created,
+                "message": (
+                    f"批量处理完成：处理 {affected} 条"
+                    + (f"，新增 {memories_created} 条长期记忆" if memories_created else "")
+                ),
+                "counts": store.get_shadow_feed_counts(),
+            }
+        finally:
+            store.close()
 
     @app.get("/api/logs")
     def api_logs(status: str | None = None, limit: int = 50):
@@ -1199,6 +2050,609 @@ def create_app(project_root: Path | None = None) -> FastAPI:
                     for f in settings.action_flows
                     if f.enabled
                 ],
+            }
+        finally:
+            store.close()
+
+    @app.get("/api/screenshots/{filename}", include_in_schema=False)
+    def api_get_screenshot(filename: str):
+        safe_name = Path(filename).name
+        if safe_name != filename or not safe_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+            raise HTTPException(status_code=400, detail="非法截图文件名")
+        settings = get_settings()
+        shot_path = (root / settings.app.screenshot_dir / safe_name).resolve()
+        shot_root = (root / settings.app.screenshot_dir).resolve()
+        if shot_root not in shot_path.parents or not shot_path.exists():
+            raise HTTPException(status_code=404, detail="截图文件不存在")
+        return FileResponse(shot_path, media_type="image/png")
+
+    @app.post("/api/human-queue/{item_id}/reprocess")
+    def api_reprocess_human(item_id: int, payload: HumanReprocessRequest):
+        """Re-recognize a human-queue item using the operator's corrected instruction/store/intent,
+        optionally save long-term memory, and immediately preview / fill-and-brake / real-execute on Yinxing!
+        """
+        from src.brain.classifier import MessageClassifier
+        from src.brain.router import BusinessBrain
+        from src.brain.store_resolver import StoreClues, _build_search_queries, _clean_branch_stem, parse_group_title
+
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            item = store.get_human_item(item_id)
+            if item is None:
+                raise HTTPException(status_code=404, detail="队列记录不存在")
+            if payload.execute_mode != "preview" and item.get("resolved"):
+                return {"ok": False, "reason": "该记录已处理完成，为防重复执行已拦截"}
+
+            ctx = dict(item.get("context") or {})
+            session_name = str(item.get("session_name") or "")
+            sender_name = str(ctx.get("sender_name") or "")
+            orig_text = str(ctx.get("text") or "")
+            effective_text = (payload.corrected_text or "").strip() or orig_text
+            if not effective_text:
+                return {"ok": False, "reason": "请输入正确的处理指令（例如：26001386 扣1288网费）"}
+
+            mem_engine = MemoryEngine(store)
+            resolver = StoreResolver(settings.store_aliases, settings.store_catalog, memory_engine=mem_engine)
+
+            # 1) Resolve store: explicit operator mch_id wins; else re-resolve from effective_text / nickname / catalog
+            city_g, brand_g = parse_group_title(session_name, settings.store_aliases.group_overrides)
+            explicit_mch = (payload.mch_id or "").strip()
+            explicit_srv = (payload.server_id or "").strip()
+            explicit_sname = (payload.store_name or "").strip()
+            if explicit_mch:
+                b_clean, b_core = _clean_branch_stem(explicit_sname or explicit_mch, brand_g, city_g)
+                clues = StoreClues(
+                    session_name=session_name,
+                    sender_name=sender_name,
+                    brand=brand_g,
+                    city=city_g,
+                    branch_raw=explicit_sname or explicit_mch,
+                    branch_clean=b_clean,
+                    branch_core=b_core,
+                    branch_source="alias",
+                    explicit_mch_id=explicit_mch,
+                    explicit_server_id=explicit_srv,
+                    catalog_match={
+                        "status": "matched",
+                        "source": "human_override",
+                        "selected": {
+                            "server_id": explicit_srv,
+                            "mch_id": explicit_mch,
+                            "name": explicit_sname or explicit_mch,
+                        },
+                        "reason": f"人工指定门店：{explicit_sname or explicit_mch}（服{explicit_srv or '-'}/商{explicit_mch}）",
+                    },
+                )
+                clues.search_queries = _build_search_queries(clues)
+            else:
+                clues = resolver.resolve_clues(
+                    session_name=session_name,
+                    sender_name=sender_name,
+                    text=effective_text,
+                )
+
+            cat_m = clues.catalog_match or {}
+            store_ambiguous = bool(
+                not clues.explicit_mch_id
+                and cat_m.get("status") in ("ambiguous", "not_found")
+                and settings.store_aliases.disambiguation.escalate_on_ambiguity
+            )
+
+            # 2) Re-recognize actions from operator's corrected_text + optional explicitly picked intents
+            flow_by_name = {f.name: f for f in settings.action_flows if f.enabled}
+            det_actions = [
+                a for a in extract_composite_actions(effective_text, branch_raw=clues.branch_raw) if a.intent in flow_by_name
+            ]
+            picked_intents = [i for i in payload.resolved_intent_list() if i in flow_by_name]
+            # If the operator rewrote corrected_text (different from original message) WITHOUT manually clicking
+            # intent chips, trust the fresh re-recognition of corrected_text instead of stale pre-selected wrong intents!
+            text_was_rewritten = bool((payload.corrected_text or "").strip() and (payload.corrected_text or "").strip() != orig_text.strip())
+            use_picked_intents = bool(picked_intents and (payload.intent_manually_edited or not text_was_rewritten))
+
+            # Inherit original 8-digit UID if corrected_text didn't repeat it (e.g. operator just wrote '扣1288网费')
+            orig_dec = ctx.get("decision") if isinstance(ctx.get("decision"), dict) else {}
+            orig_uid = extract_clean_uids(
+                (orig_dec.get("fields") or {}).get("uid") if isinstance(orig_dec.get("fields"), dict) else None,
+                fallback_text=orig_text,
+            )
+            eff_uid = extract_clean_uids(None, fallback_text=effective_text) or orig_uid
+
+            planned_actions: list[PlannedAction] = []
+            used_engine = "deterministic"
+
+            if use_picked_intents:
+                det_pool = list(det_actions)
+                for idx_i, intent_name in enumerate(sort_intents_deduction_first(picked_intents)):
+                    matched_det = next((a for a in det_pool if a.intent == intent_name), None)
+                    if matched_det is not None:
+                        det_pool.remove(matched_det)
+                        af = dict(matched_det.fields)
+                    else:
+                        af = extract_dynamic_fields_for_intent(intent_name, effective_text)
+                    if eff_uid and not af.get("uid"):
+                        af["uid"] = eff_uid
+                    planned_actions.append(
+                        sanitize_action_fields(
+                            PlannedAction(intent=intent_name, fields=af, note=f"人工修正第{idx_i + 1}步"),
+                            effective_text,
+                        )
+                    )
+                used_engine = "human_intent+parser"
+            elif det_actions:
+                for da in det_actions:
+                    af = dict(da.fields)
+                    if eff_uid and not af.get("uid"):
+                        af["uid"] = eff_uid
+                    planned_actions.append(sanitize_action_fields(da.model_copy(update={"fields": af}), effective_text))
+                used_engine = "deterministic"
+            elif payload.use_llm_fallback:
+                llm_router = LLMRouter(settings.llm)
+                if any(p.is_ready()[0] for p in llm_router.providers):
+                    try:
+                        clf = MessageClassifier(
+                            llm_router=llm_router,
+                            llm_config=settings.llm,
+                            group_policy=settings.group_policy,
+                            ignore_sender_patterns=[],
+                        )
+                        reg_tmp = register_yaml_flows(register_default_actions(ActionRegistry()), settings.action_flows)
+                        re_msg = IncomingMessage(
+                            session_name=session_name,
+                            session_type=SessionType.GROUP,
+                            sender_name=sender_name,
+                            carrier_type=CarrierType.TEXT,
+                            text=effective_text,
+                            msg_hash=f"reparse_{item_id}",
+                        )
+                        llm_dec, prov_name = clf.classify_with_llm(
+                            re_msg,
+                            available_actions=reg_tmp.list_specs(),
+                            reply_rules=settings.reply_rules,
+                            store_clues_hint=clues.model_dump(),
+                        )
+                        used_engine = prov_name or "llm"
+                        raw_llm_acts = list(llm_dec.actions or [])
+                        if not raw_llm_acts and llm_dec.intent:
+                            raw_llm_acts = [PlannedAction(intent=llm_dec.intent, fields=dict(llm_dec.fields or {}))]
+                        planned_actions = merge_llm_with_deterministic_actions(
+                            raw_llm_acts,
+                            effective_text,
+                            branch_raw=clues.branch_raw,
+                        )
+                        planned_actions = [a for a in planned_actions if a.intent in flow_by_name]
+                        for i_a, a in enumerate(planned_actions):
+                            if eff_uid and not a.fields.get("uid"):
+                                planned_actions[i_a] = a.model_copy(update={"fields": {**a.fields, "uid": eff_uid}})
+                    except Exception as llm_exc:
+                        used_engine = f"llm_err:{llm_exc}"
+
+            planned_actions = deduplicate_actions(expand_multi_uid_actions(order_actions_safely(planned_actions)))
+
+            # Attach resolved store clues onto every action
+            enriched_actions: list[PlannedAction] = []
+            for act in planned_actions:
+                af = dict(act.fields)
+                af["_store_clues"] = clues.model_dump()
+                if clues.search_queries:
+                    af["store_keyword"] = clues.search_queries[0]
+                if clues.explicit_mch_id:
+                    af["matched_store_name"] = clues.branch_raw
+                    af["matched_mch_id"] = clues.explicit_mch_id
+                    af["matched_server_id"] = clues.explicit_server_id
+                enriched_actions.append(act.model_copy(update={"fields": af}))
+            planned_actions = enriched_actions
+
+            # 3) Validate required fields
+            label_map = {
+                "uid": "8位会员ID",
+                "money": "网费金额",
+                "store_keyword": "门店名称",
+                "coupon_name": "优惠券名称",
+                "coupon_keyword": "优惠券名称/面额",
+                "deduct_keyword": "抵扣券关键词",
+                "target_level": "目标会员等级",
+                "points_delta": "增减积分数",
+                "target_points": "目标积分值",
+            }
+            missing_fields: list[str] = []
+            for act in planned_actions:
+                f_cfg = flow_by_name.get(act.intent)
+                if f_cfg is not None:
+                    for rf in f_cfg.required_fields:
+                        if not act.fields.get(rf.name):
+                            missing_fields.append(label_map.get(rf.name, rf.label or rf.name))
+                if act.intent == "yinxing_points_adjust" and not act.fields.get("points_delta") and not act.fields.get("target_points"):
+                    missing_fields.append("增减积分数或目标积分")
+            missing_fields = list(dict.fromkeys(missing_fields))
+
+            store_preview = {
+                "status": "matched" if clues.explicit_mch_id else (cat_m.get("status") or ("unverified" if clues.search_queries else "missing")),
+                "store_name": clues.branch_raw or (clues.search_queries[0] if clues.search_queries else ""),
+                "server_id": clues.explicit_server_id,
+                "mch_id": clues.explicit_mch_id,
+                "reason": cat_m.get("reason") or "",
+            }
+
+            # Compute preview quick reply phrase
+            reg_preview = register_yaml_flows(register_default_actions(ActionRegistry()), settings.action_flows)
+            tmp_brain = BusinessBrain(settings, LLMRouter(settings.llm), PlaywrightExecutor(settings, reg_preview))
+            preview_reply = ""
+            if planned_actions:
+                eff_int = "yinxing_composite" if len(planned_actions) >= 2 else planned_actions[0].intent
+                eff_f = dict(planned_actions[0].fields)
+                preview_reply = (
+                    tmp_brain._pick_quick_phrase(
+                        eff_int,
+                        eff_f,
+                        ActionResult(success=True, action_name=eff_int, summary="处理完成", data=eff_f),
+                    )
+                    or ""
+                )
+
+            action_previews = [
+                {
+                    "intent": a.intent,
+                    "title": (flow_by_name[a.intent].title if a.intent in flow_by_name else a.intent),
+                    "fields": {k: v for k, v in a.fields.items() if not str(k).startswith("_")},
+                }
+                for a in planned_actions
+            ]
+
+            if payload.execute_mode == "preview":
+                ok_ready = bool(planned_actions) and not missing_fields and not store_ambiguous
+                hint_reason = ""
+                if store_ambiguous:
+                    hint_reason = "门店存在歧义，请先点选上方候选门店或填写商户ID (mch_id)"
+                elif not planned_actions:
+                    hint_reason = "暂未识别出银杏操作动作，请写明具体操作（如：26001386 扣1288网费 / 26001386 清空网费 / 26001386 补一张4小时券）或点选上方动作标签"
+                elif missing_fields:
+                    hint_reason = f"还缺少必填项：{'、'.join(missing_fields)}（请在指令中补全，如 26001386 扣1288网费）"
+                return {
+                    "ok": ok_ready,
+                    "ready": ok_ready,
+                    "engine": used_engine,
+                    "effective_text": effective_text,
+                    "store": store_preview,
+                    "actions": action_previews,
+                    "missing_fields": missing_fields,
+                    "suggested_reply": preview_reply,
+                    "reason": hint_reason,
+                }
+
+            # Gate before browser launch
+            if store_ambiguous:
+                return {
+                    "ok": False,
+                    "reason": "门店仍存在歧义，请先点选候选门店或填写精确商户ID (mch_id) 再执行",
+                    "store": store_preview,
+                    "actions": action_previews,
+                }
+            if not planned_actions:
+                return {
+                    "ok": False,
+                    "reason": "未能从修正指令中识别出可执行的银杏动作，请写明具体操作（如：26001386 扣1288网费）或点选动作意图后重试",
+                    "store": store_preview,
+                    "actions": [],
+                }
+            if missing_fields:
+                return {
+                    "ok": False,
+                    "missing_fields": missing_fields,
+                    "reason": f"重新识别后仍缺少：{'、'.join(missing_fields)}，请在「正确处理方式」中补全（例如补上 8 位会员号或金额）后重试",
+                    "store": store_preview,
+                    "actions": action_previews,
+                }
+
+            # 4) Optionally persist long-term memory BEFORE/ALONGSIDE execution
+            created_memories: list[dict[str, Any]] = []
+            if payload.save_memory:
+                eff_mode = payload.resolution_mode
+                if eff_mode == "just_resolve":
+                    eff_mode = "bind_store" if explicit_mch else "bind_intent"
+                if eff_mode in ("bind_store", "bind_intent"):
+                    mem_req = HumanResolutionRequest(
+                        resolution_mode=eff_mode,
+                        scope=payload.scope,
+                        server_id=explicit_srv or clues.explicit_server_id,
+                        mch_id=explicit_mch or clues.explicit_mch_id,
+                        store_name=explicit_sname or clues.branch_raw,
+                        intent="+".join(a.intent for a in planned_actions),
+                        intents=[a.intent for a in planned_actions],
+                        custom_keywords=payload.custom_keywords,
+                        remember_sender_store=payload.remember_sender_store,
+                        remember_keyword_store=payload.remember_keyword_store,
+                        remember_similar_case=payload.remember_similar_case,
+                        note=payload.note or f"人工修正指令：{effective_text[:60]}",
+                    )
+                    if mem_req.mch_id or mem_req.intents:
+                        created_memories = mem_engine.learn_from_human_resolution(queue_item=item, req=mem_req)
+
+            # 5) Execute on real Yinxing browser (either 'brake' with dry_run_writes=True, or 'execute' with dry_run_writes=False)
+            exec_settings = settings.model_copy(deep=True)
+            exec_settings.web_actions.shadow_skip_web_browser = False
+            exec_settings.web_actions.dry_run_writes = payload.execute_mode == "brake"
+
+            reg = register_yaml_flows(register_default_actions(ActionRegistry()), exec_settings.action_flows)
+            executor = PlaywrightExecutor(exec_settings, reg)
+            results: list[dict[str, Any]] = []
+            last_shot = ""
+            try:
+                for idx, act in enumerate(planned_actions, start=1):
+                    res = executor.execute(
+                        act.intent,
+                        dict(act.fields),
+                        session_name=session_name,
+                        max_retries=1,
+                    )
+                    results.append(res.model_dump())
+                    if res.screenshot_path:
+                        last_shot = res.screenshot_path
+                    if res.login_expired:
+                        return {
+                            "ok": False,
+                            "reason": f"第 {idx}/{len(planned_actions)} 步检测到银杏登录失效，请先重新登录银杏网页版",
+                            "results": results,
+                            "created_memories": created_memories,
+                        }
+                    if not res.success:
+                        return {
+                            "ok": False,
+                            "reason": f"第 {idx}/{len(planned_actions)} 步（{act.intent}）执行失败，已中止：{res.error or res.summary}",
+                            "results": results,
+                            "created_memories": created_memories,
+                        }
+                    if payload.execute_mode == "brake" and res.dry_run:
+                        # Pause on first dry-run step with live screenshot for operator verification
+                        break
+            finally:
+                executor.close()
+
+            combined_intent = "+".join(a.intent for a in planned_actions)
+            rep_fields = dict(planned_actions[0].fields)
+            new_decision = BrainDecision(
+                message_category=MessageCategory.ACTIONABLE,
+                intent=combined_intent,
+                confidence=1.0,
+                fields=rep_fields,
+                actions=planned_actions,
+                missing_fields=[],
+                need_human=payload.execute_mode == "brake",
+                reason=f"人工修正指令重新识别（{used_engine}）：{effective_text[:80]}",
+            )
+            summary_parts = [
+                f"[{i}/{len(results)}] {r.get('summary') or r.get('action_name')}"
+                if len(results) > 1
+                else (r.get("summary") or r.get("action_name"))
+                for i, r in enumerate(results, start=1)
+            ]
+            combined_summary = "；".join(str(x) for x in summary_parts)
+            shot_url = f"/api/screenshots/{Path(last_shot).name}" if last_shot else ""
+
+            if payload.execute_mode == "brake":
+                first_res = results[0] if results else None
+                brake_reason = f"人工修正后已实机填表刹车（dry_run_writes=true），请核对截图后确认提交: {combined_summary}"
+                new_ctx = {
+                    **ctx,
+                    "corrected_text": effective_text,
+                    "decision": new_decision.model_dump(),
+                    "action_result": first_res,
+                    "store_clues": clues.model_dump(),
+                }
+                store.update_human_item_context(item_id, reason=brake_reason, context=new_ctx)
+                if item.get("msg_hash"):
+                    store.add_audit_log(
+                        str(item["msg_hash"]),
+                        "brain_processed",
+                        {
+                            "status": "need_human",
+                            "provider_used": f"human_reprocess({used_engine})",
+                            "decision": new_decision.model_dump(),
+                            "action_result": first_res,
+                            "action_results": results,
+                            "reason": brake_reason,
+                        },
+                    )
+                    store.update_status(str(item["msg_hash"]), "need_human", intent=combined_intent, confidence=1.0)
+                return {
+                    "ok": True,
+                    "mode": "brake",
+                    "summary": combined_summary,
+                    "screenshot_url": shot_url,
+                    "actions": action_previews,
+                    "suggested_reply": preview_reply,
+                    "results": results,
+                    "created_memories": created_memories,
+                    "memory_count": len(created_memories),
+                    "message": f"已按修正指令填表刹车并截图！核对无误后点「确认无误 · 立即真提交到银杏」即可（对应话术：「{preview_reply or '好了'}」）",
+                }
+
+            # Real execute completed!
+            eff_res_obj = ActionResult(
+                success=True,
+                action_name="yinxing_composite" if len(planned_actions) >= 2 else planned_actions[0].intent,
+                summary=combined_summary,
+                data={**rep_fields, **(results[0].get("data") or {} if results else {})},
+            )
+            final_reply = (
+                tmp_brain._pick_quick_phrase(
+                    "yinxing_composite" if len(planned_actions) >= 2 else planned_actions[0].intent,
+                    rep_fields,
+                    eff_res_obj,
+                )
+                or preview_reply
+                or "好了"
+            )
+            resolution_record = {
+                "resolution_mode": "reprocess_execute",
+                "corrected_text": effective_text,
+                "intent": combined_intent,
+                "intents": [a.intent for a in planned_actions],
+                "server_id": clues.explicit_server_id,
+                "mch_id": clues.explicit_mch_id,
+                "store_name": clues.branch_raw,
+                "executed_summary": combined_summary,
+                "suggested_reply": final_reply,
+                "result_screenshot": shot_url,
+                "results": results,
+                "created_memory_ids": [m["id"] for m in created_memories],
+            }
+            store.resolve_human_item(item_id, resolution=resolution_record)
+            if item.get("msg_hash"):
+                store.add_audit_log(
+                    str(item["msg_hash"]),
+                    "brain_processed",
+                    {
+                        "status": "shadow_ready",
+                        "provider_used": f"human_reprocess({used_engine})",
+                        "decision": new_decision.model_dump(),
+                        "action_result": eff_res_obj.model_dump() if len(results) > 1 else (results[0] if results else None),
+                        "action_results": results,
+                        "reason": f"人工修正指令并已在银杏真实执行：{combined_summary}",
+                    },
+                )
+                store.add_audit_log(
+                    str(item["msg_hash"]),
+                    "reprocess_execute",
+                    {"queue_id": item_id, **resolution_record},
+                )
+                store.update_status(
+                    str(item["msg_hash"]),
+                    "shadow_ready",
+                    intent=combined_intent,
+                    confidence=1.0,
+                    reply_text=final_reply,
+                )
+            return {
+                "ok": True,
+                "mode": "execute",
+                "summary": combined_summary,
+                "suggested_reply": final_reply,
+                "screenshot_url": shot_url,
+                "actions": action_previews,
+                "results": results,
+                "created_memories": created_memories,
+                "memory_count": len(created_memories),
+                "message": f"已建记忆并在银杏真实执行完成！建议回复：「{final_reply}」",
+            }
+        finally:
+            store.close()
+
+    @app.post("/api/human-queue/{item_id}/confirm-execute")
+    def api_confirm_execute_human(item_id: int):
+        """User manually confirmed a dry_run_writes pre-submit item -> execute it for REAL on Yinxing Web once!"""
+        settings = get_settings()
+        store = get_store(settings)
+        try:
+            item = store.get_human_item(item_id)
+            if item is None:
+                raise HTTPException(status_code=404, detail="队列记录不存在")
+            if item.get("resolved"):
+                return {"ok": False, "reason": "该记录已被处理，为防重复提交已拦截"}
+
+            ctx = item.get("context") or {}
+            dec = ctx.get("decision") or {}
+            raw_actions = dec.get("actions") if isinstance(dec.get("actions"), list) and dec.get("actions") else []
+            if not raw_actions and dec.get("intent"):
+                raw_actions = [{"intent": dec["intent"], "fields": dec.get("fields") or {}}]
+            if not raw_actions:
+                return {"ok": False, "reason": "该记录未包含可执行的银杏操作步骤"}
+
+            exec_settings = settings.model_copy(deep=True)
+            exec_settings.web_actions.dry_run_writes = False
+            exec_settings.web_actions.shadow_skip_web_browser = False
+
+            reg = register_default_actions(ActionRegistry())
+            register_yaml_flows(reg, exec_settings.action_flows)
+            executor = PlaywrightExecutor(exec_settings, reg)
+
+            results: list[dict[str, Any]] = []
+            last_shot = ""
+            try:
+                for idx, act in enumerate(raw_actions, start=1):
+                    intent_name = str(act.get("intent") or "").strip()
+                    act_fields = dict(act.get("fields") or {})
+                    if not act_fields.get("_store_clues") and ctx.get("store_clues"):
+                        act_fields["_store_clues"] = ctx["store_clues"]
+                    res = executor.execute(
+                        intent_name,
+                        act_fields,
+                        session_name=str(item.get("session_name") or ""),
+                        max_retries=1,
+                    )
+                    results.append(res.model_dump())
+                    if res.screenshot_path:
+                        last_shot = res.screenshot_path
+                    if res.login_expired:
+                        return {
+                            "ok": False,
+                            "reason": f"第 {idx}/{len(raw_actions)} 步检测到银杏登录失效，已中止后续步骤，请重新登录银杏网页版",
+                            "results": results,
+                        }
+                    if not res.success:
+                        return {
+                            "ok": False,
+                            "reason": f"第 {idx}/{len(raw_actions)} 步（{intent_name}）执行失败，已自动中止：{res.error or res.summary}",
+                            "results": results,
+                        }
+            finally:
+                executor.close()
+
+            summary_parts = [
+                f"[{i}/{len(results)}] {r.get('summary') or r.get('action_name')}"
+                if len(results) > 1
+                else (r.get("summary") or r.get("action_name"))
+                for i, r in enumerate(results, start=1)
+            ]
+            combined_summary = "；".join(str(x) for x in summary_parts)
+            shot_url = f"/api/screenshots/{Path(last_shot).name}" if last_shot else ""
+
+            # Compute the matching operator-edited quick reply phrase for this executed action
+            from src.brain.models import ActionResult as _ActionResult
+            from src.brain.router import BusinessBrain as _BusinessBrain
+
+            _tmp_brain = _BusinessBrain(settings, LLMRouter(settings.llm), executor)
+            _first_act = raw_actions[0] if raw_actions else {}
+            _eff_intent = "yinxing_composite" if len(raw_actions) >= 2 else str(_first_act.get("intent") or "")
+            _eff_fields = dict(_first_act.get("fields") or {})
+            _eff_res = _ActionResult(
+                success=True,
+                action_name=_eff_intent,
+                summary=combined_summary,
+                data={**_eff_fields, **(results[0].get("data") or {} if results else {})},
+            )
+            suggested_quick_reply = _tmp_brain._pick_quick_phrase(_eff_intent, _eff_fields, _eff_res) or ""
+
+            resolution_record = {
+                "resolution_mode": "confirmed_execute",
+                "executed_summary": combined_summary,
+                "suggested_reply": suggested_quick_reply,
+                "result_screenshot": shot_url,
+                "results": results,
+            }
+            store.resolve_human_item(item_id, resolution=resolution_record)
+            if item.get("msg_hash"):
+                store.add_audit_log(
+                    str(item["msg_hash"]),
+                    "confirmed_execute",
+                    {"queue_id": item_id, **resolution_record},
+                )
+                store.update_status(
+                    str(item["msg_hash"]),
+                    "shadow_ready",
+                    reply_text=suggested_quick_reply or f"【已人工确认并在银杏真实执行】{combined_summary}",
+                )
+            return {
+                "ok": True,
+                "summary": combined_summary,
+                "suggested_reply": suggested_quick_reply,
+                "screenshot_url": shot_url,
+                "results": results,
+                "message": (
+                    f"已在银杏后台真实执行完成！对应话术：「{suggested_quick_reply}」"
+                    if suggested_quick_reply
+                    else f"已在银杏后台真实执行完成：{combined_summary}"
+                ),
             }
         finally:
             store.close()
@@ -1221,6 +2675,8 @@ def create_app(project_root: Path | None = None) -> FastAPI:
 
             resolution_record = {
                 **req.model_dump(),
+                "intent": req.canonical_intent(),
+                "intents": req.resolved_intent_list(),
                 "created_memory_ids": [m["id"] for m in created_memories],
             }
             ok = store.resolve_human_item(item_id, resolution=resolution_record)

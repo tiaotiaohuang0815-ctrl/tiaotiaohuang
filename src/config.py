@@ -111,6 +111,7 @@ class WebActionsConfig(BaseModel):
     user_data_dir: str = "browser_profile"
     headless: bool = False
     action_timeout_ms: int = 20000
+    execution_engine: Literal["api_first", "browser_only"] = "browser_only"
     dry_run_writes: bool = True
     shadow_skip_web_browser: bool = True
     login_expired_url_keywords: list[str] = Field(
@@ -123,6 +124,7 @@ class SenderConfig(BaseModel):
     max_delay_seconds: float = 4.0
     verify_header_before_send: bool = True
     verify_message_after_send: bool = True
+    quote_original_message: bool = True
 
 
 class OpsConfig(BaseModel):
@@ -135,6 +137,19 @@ class OpsConfig(BaseModel):
 class ReplyGlobalConfig(BaseModel):
     reply_tone_prompt: str = "语气专业、礼貌、简洁，严禁编造未经工具确认的金额、单号或承诺。"
     prefer_template_over_llm: bool = True
+    use_quick_phrases: bool = True
+    quick_phrase_strategy: Literal["first", "rotate", "random"] = "first"
+
+
+class QuickPhraseGroupConfig(BaseModel):
+    """Editable post-action quick reply phrases grouped by action intent (+ optional sign condition)."""
+
+    id: str
+    label: str
+    intent: str
+    condition: Literal["any", "positive", "negative"] = "any"
+    enabled: bool = True
+    phrases: list[str] = Field(default_factory=list)
 
 
 class ReplyRuleConfig(BaseModel):
@@ -164,6 +179,7 @@ class FlowStepConfig(BaseModel):
         "select_yinxing_cancel_coupons",
         "select_yinxing_issue_coupon",
         "clear_yinxing_netfee_balances",
+        "select_yinxing_deduct_coupons",
         "check_coupon_checkboxes",
         "compute_points_input",
         "press",
@@ -209,6 +225,7 @@ class Settings(BaseModel):
     replies: dict[str, str] = Field(default_factory=dict)
     reply_global: ReplyGlobalConfig = Field(default_factory=ReplyGlobalConfig)
     reply_rules: list[ReplyRuleConfig] = Field(default_factory=list)
+    quick_phrases: list[QuickPhraseGroupConfig] = Field(default_factory=list)
     action_flows: list[ActionFlowConfig] = Field(default_factory=list)
     store_aliases: StoreAliasesSettings = Field(default_factory=StoreAliasesSettings)
     store_catalog: StoreCatalogSettings = Field(default_factory=StoreCatalogSettings)
@@ -236,6 +253,7 @@ def load_settings(project_root: Path | None = None) -> Settings:
     replies: dict[str, str] = {}
     reply_global = ReplyGlobalConfig()
     reply_rules: list[ReplyRuleConfig] = []
+    quick_phrases: list[QuickPhraseGroupConfig] = []
     if replies_path.exists():
         r_data = yaml.safe_load(replies_path.read_text(encoding="utf-8")) or {}
         replies = r_data.get("templates", {}) or {}
@@ -243,6 +261,8 @@ def load_settings(project_root: Path | None = None) -> Settings:
             reply_global = ReplyGlobalConfig.model_validate(r_data["global"])
         if r_data.get("rules"):
             reply_rules = [ReplyRuleConfig.model_validate(item) for item in r_data["rules"]]
+        if r_data.get("quick_phrases"):
+            quick_phrases = [QuickPhraseGroupConfig.model_validate(item) for item in r_data["quick_phrases"]]
 
     flows_path = root / "config" / "action_flows.yaml"
     action_flows: list[ActionFlowConfig] = []
@@ -272,6 +292,7 @@ def load_settings(project_root: Path | None = None) -> Settings:
     settings.replies = replies
     settings.reply_global = reply_global
     settings.reply_rules = reply_rules
+    settings.quick_phrases = quick_phrases
     settings.action_flows = action_flows
     settings.store_aliases = store_aliases
     settings.store_catalog = store_catalog
@@ -302,13 +323,23 @@ def save_replies_yaml(
     reply_global: ReplyGlobalConfig,
     rules: list[ReplyRuleConfig],
     templates: dict[str, str],
+    quick_phrases: list[QuickPhraseGroupConfig] | None = None,
 ) -> None:
     merged_templates = dict(templates)
     for rule in rules:
         if rule.intent and rule.template:
             merged_templates[rule.intent] = rule.template
+    existing_qps: list[dict[str, Any]] = []
+    if quick_phrases is None:
+        r_path = project_root / "config" / "replies.yaml"
+        if r_path.exists():
+            old_data = yaml.safe_load(r_path.read_text(encoding="utf-8")) or {}
+            existing_qps = old_data.get("quick_phrases") or []
     payload = {
         "global": reply_global.model_dump(),
+        "quick_phrases": (
+            [qp.model_dump() for qp in quick_phrases] if quick_phrases is not None else existing_qps
+        ),
         "rules": [r.model_dump() for r in rules],
         "templates": merged_templates,
     }

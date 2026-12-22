@@ -61,6 +61,45 @@ class MemoryRecallHit(BaseModel):
     hit_count: int = 0
 
 
+INTENT_EXEC_PRIORITY: dict[str, int] = {
+    "yinxing_cancel_coupon": 10,
+    "yinxing_clear_treat": 11,
+    "yinxing_clear_deduct_coupons": 12,
+    "yinxing_select_clear_deduct_coupons": 12,
+    "yinxing_unbind_member": 14,
+    "yinxing_clear_netfee": 15,
+    "yinxing_points_adjust": 20,
+    "yinxing_netfee_adjust": 30,
+    "yinxing_issue_coupon": 40,
+    "yinxing_update_level": 50,
+    "yinxing_member_info": 60,
+}
+
+
+def split_intents(raw: str | list[str] | None) -> list[str]:
+    """Split single or composite '+'-delimited intent string/list into deduplicated intent names."""
+    items: list[str] = []
+    if isinstance(raw, list):
+        candidates = raw
+    elif isinstance(raw, str):
+        candidates = re.split(r"[+,，、\s]+", raw)
+    else:
+        candidates = []
+    for x in candidates:
+        s = str(x or "").strip()
+        if s and s not in items:
+            items.append(s)
+    return items
+
+
+def sort_intents_deduction_first(intents: list[str]) -> list[str]:
+    """Order multi-intent selections deduction/cancel-first while preserving relative order on ties."""
+    dedup = split_intents(intents)
+    if len(dedup) <= 1:
+        return dedup
+    return sorted(dedup, key=lambda name: INTENT_EXEC_PRIORITY.get(name, 99))
+
+
 class HumanResolutionRequest(BaseModel):
     resolution_mode: Literal[
         "bind_store",
@@ -75,12 +114,20 @@ class HumanResolutionRequest(BaseModel):
     mch_id: str = ""
     store_name: str = ""
     intent: str = ""
+    intents: list[str] = Field(default_factory=list)
     reply_template: str = ""
     custom_keywords: list[str] = Field(default_factory=list)
     remember_sender_store: bool = True
     remember_keyword_store: bool = True
     remember_similar_case: bool = True
     note: str = ""
+
+    def resolved_intent_list(self) -> list[str]:
+        raw = self.intents if self.intents else split_intents(self.intent)
+        return sort_intents_deduction_first(raw)
+
+    def canonical_intent(self) -> str:
+        return "+".join(self.resolved_intent_list())
 
 
 def normalize_sender(sender_name: str) -> str:
@@ -240,6 +287,32 @@ def extract_dynamic_fields_for_intent(intent: str, text: str) -> dict[str, Any]:
         if lm:
             fields["target_level"] = lm.group(1).strip()
 
+    elif intent == "yinxing_points_adjust":
+        pm_deduct = re.search(r"(?:扣掉?|减掉?)\s*(\d{1,7})\s*(?:个)?积分", msg)
+        pm_add = re.search(r"(?:退回|返还|退还|补回|恢复|补发?|加|送)\s*(\d{1,7})\s*(?:个)?积分", msg)
+        pm_set = re.search(r"积分(?:改为|改成|设为|调成|调为)\s*(\d{1,7})", msg)
+        if pm_deduct:
+            fields["points_delta"] = f"-{pm_deduct.group(1)}"
+        elif pm_add:
+            fields["points_delta"] = f"+{pm_add.group(1)}"
+        elif pm_set:
+            fields["target_points"] = pm_set.group(1)
+
+    elif intent == "yinxing_clear_netfee":
+        if "本金" in msg and "赠送" not in msg:
+            fields["clear_scope"] = "principal"
+        elif "赠送" in msg and "本金" not in msg:
+            fields["clear_scope"] = "gift"
+        else:
+            fields["clear_scope"] = "all"
+
+    elif intent == "yinxing_select_clear_deduct_coupons":
+        dm = re.search(r"(?:选择清除|清除|清掉|扣掉)(?:一下)?([^\s,，。；;]{1,14})抵扣[券卷]", msg)
+        if dm:
+            dk = dm.group(1).strip()
+            if dk and dk not in ("全部", "所有"):
+                fields["deduct_keyword"] = dk
+
     return fields
 
 
@@ -327,6 +400,7 @@ class MemoryEngine:
             return created
 
         # 3) Store resolution memories (generated whenever human supplied an exact mch_id)
+        canonical_intent = req.canonical_intent()
         has_store = bool(req.mch_id.strip())
         if has_store:
             store_scope_group = session_name  # Store bindings are always scoped to group/chain for safety
@@ -339,7 +413,7 @@ class MemoryEngine:
                         sender_name=norm_sender,
                         sample_text=text,
                         resolved_category="actionable",
-                        resolved_intent=req.intent.strip(),
+                        resolved_intent=canonical_intent,
                         server_id=req.server_id.strip(),
                         mch_id=req.mch_id.strip(),
                         store_name=req.store_name.strip(),
@@ -365,7 +439,7 @@ class MemoryEngine:
                             match_keywords=kws,
                             sample_text=text,
                             resolved_category="actionable",
-                            resolved_intent=req.intent.strip(),
+                            resolved_intent=canonical_intent,
                             server_id=req.server_id.strip(),
                             mch_id=req.mch_id.strip(),
                             store_name=req.store_name.strip(),
@@ -374,13 +448,14 @@ class MemoryEngine:
                         )
                     )
 
-        # 4) Similar message intent memory
-        if req.resolution_mode == "bind_intent" or (
-            req.resolution_mode == "bind_store" and req.remember_similar_case and req.intent.strip() and not has_store
-        ) or (req.intent.strip() and req.remember_similar_case and req.resolution_mode == "bind_intent"):
+        # 4) Similar message intent memory (supports single OR multi-intent composite workflows like 'a+b')
+        if canonical_intent and (
+            req.resolution_mode == "bind_intent"
+            or (req.resolution_mode == "bind_store" and req.remember_similar_case)
+        ):
             tpl = normalize_text_template(text)
             kws = [k.strip() for k in req.custom_keywords if k.strip()] or extract_text_keywords(text)
-            if tpl and req.intent.strip():
+            if tpl:
                 created.append(
                     self.store.upsert_memory(
                         memory_type="intent_case",
@@ -391,11 +466,11 @@ class MemoryEngine:
                         text_template=tpl,
                         sample_text=text,
                         resolved_category="actionable",
-                        resolved_intent=req.intent.strip(),
+                        resolved_intent=canonical_intent,
                         server_id=req.server_id.strip(),
                         mch_id=req.mch_id.strip(),
                         store_name=req.store_name.strip(),
-                        note=req.note or f"相似消息意图记忆：{tpl[:36]} → {req.intent.strip()}",
+                        note=req.note or f"相似消息意图记忆：{tpl[:36]} → {canonical_intent}",
                         source_queue_id=queue_id,
                     )
                 )

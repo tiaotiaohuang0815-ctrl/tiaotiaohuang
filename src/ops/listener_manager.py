@@ -247,31 +247,96 @@ class ListenerProcessManager:
         return render_calibration_image(self.project_root, out_path=out_path)
 
     def open_yinxing_login(self, base_url: str, user_data_dir: str = "browser_profile") -> dict[str, Any]:
-        """Spawn a visible Chromium window sharing browser_profile so the user can log into Yinxing once."""
+        """Spawn a visible Chrome/Edge/Chromium window sharing browser_profile so the user can log into Yinxing once."""
         profile_path = (self.project_root / user_data_dir).resolve()
         profile_path.mkdir(parents=True, exist_ok=True)
+        login_log = self.project_root / "logs" / "yinxing_login_browser.log"
+        login_log.parent.mkdir(parents=True, exist_ok=True)
+
+        cookie_file = (self.project_root / "data" / "yinxing_session_cookies.json").resolve()
         script = (
-            "import sys, time\n"
+            "import json, sys, time, traceback\n"
+            "from pathlib import Path\n"
             "from playwright.sync_api import sync_playwright\n"
+            "from src.web_actions.browser import launch_persistent_chromium\n"
             f"url = {base_url!r}\n"
             f"profile = {str(profile_path)!r}\n"
-            "with sync_playwright() as p:\n"
-            "    ctx = p.chromium.launch_persistent_context(user_data_dir=profile, headless=False)\n"
-            "    page = ctx.pages[0] if ctx.pages else ctx.new_page()\n"
-            "    page.goto(url, wait_until='domcontentloaded')\n"
-            "    while ctx.pages:\n"
-            "        time.sleep(0.5)\n"
+            f"cookie_file = Path({str(cookie_file)!r})\n"
+            "def _dump_cookies(ctx):\n"
+            "    try:\n"
+            "        raw = ctx.cookies([url])\n"
+            "        d = {c['name']: c['value'] for c in raw if isinstance(c, dict) and c.get('name') and c.get('value') is not None}\n"
+            "        if d:\n"
+            "            cookie_file.parent.mkdir(parents=True, exist_ok=True)\n"
+            "            cookie_file.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding='utf-8')\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "try:\n"
+            "    with sync_playwright() as p:\n"
+            "        ctx, label = launch_persistent_chromium(p, profile, headless=False, no_viewport=True)\n"
+            "        print(f'LAUNCHED:{label}', flush=True)\n"
+            "        page = ctx.pages[0] if ctx.pages else ctx.new_page()\n"
+            "        try:\n"
+            "            page.goto(url, wait_until='domcontentloaded', timeout=25000)\n"
+            "        except Exception as nav_exc:\n"
+            "            print(f'NAV_WARN:{nav_exc}', flush=True)\n"
+            "        ticks = 0\n"
+            "        while ctx.pages:\n"
+            "            if ticks % 6 == 0:\n"
+            "                _dump_cookies(ctx)\n"
+            "            ticks += 1\n"
+            "            time.sleep(0.5)\n"
+            "        _dump_cookies(ctx)\n"
+            "except Exception:\n"
+            "    traceback.print_exc()\n"
+            "    sys.exit(1)\n"
         )
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        proc = subprocess.Popen(
-            [sys.executable, "-c", script],
-            cwd=str(self.project_root),
-            creationflags=creationflags,
-        )
+        log_fp = open(login_log, "w", encoding="utf-8", errors="replace")
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-c", script],
+                cwd=str(self.project_root),
+                stdout=log_fp,
+                stderr=subprocess.STDOUT,
+                creationflags=creationflags,
+            )
+        finally:
+            log_fp.close()
+
+        # Verify the helper didn't immediately fail (e.g. missing browser or locked profile)
+        launched_via = ""
+        deadline = time.time() + 4.0
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                err_txt = ""
+                try:
+                    err_txt = login_log.read_text(encoding="utf-8", errors="replace").strip()
+                except Exception:
+                    pass
+                short_err = err_txt.splitlines()[-1] if err_txt else f"退出码 {proc.returncode}"
+                return {
+                    "ok": False,
+                    "reason": f"未能打开登录浏览器：{short_err}（详细日志：{login_log.name}）",
+                }
+            try:
+                content = login_log.read_text(encoding="utf-8", errors="replace")
+                for ln in content.splitlines():
+                    if ln.startswith("LAUNCHED:"):
+                        launched_via = ln.split(":", 1)[1].strip()
+                        break
+                if launched_via:
+                    break
+            except Exception:
+                pass
+            time.sleep(0.2)
+
+        via_note = f"（通过 {launched_via}）" if launched_via else ""
         return {
             "ok": True,
             "pid": proc.pid,
             "url": base_url,
+            "browser": launched_via,
             "profile_dir": str(profile_path),
-            "message": f"已弹出浏览器打开 {base_url}，登录完成后直接关闭该浏览器窗口即可自动保存登录态",
+            "message": f"已弹出独立浏览器{via_note}打开 {base_url}，登录完成后直接关闭该窗口即可自动保存登录态",
         }

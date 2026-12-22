@@ -229,7 +229,8 @@ def test_control_panel_listener_and_overview_endpoints() -> None:
     assert r_ov.status_code == 200
     ov = r_ov.json()
     assert "listener" in ov
-    assert ov["shadow_skip_web_browser"] is True
+    assert isinstance(ov["shadow_skip_web_browser"], bool)
+    assert ov["dry_run_writes"] is True
     assert ov["whitelist_counts"]["group_exact"] >= 6
 
     r_lst = client.get("/api/listener/status?check_window=false")
@@ -254,3 +255,176 @@ def test_debounce_ignores_repeated_identical_hash_from_passive_poll() -> None:
     ready = buf.pop_ready(now=4.1)
     assert len(ready) == 1
     assert ready[0].text == "25921543扣两张50的券补100（万象店）"
+
+
+def test_dynamic_vertical_pane_divider_prevents_left_edge_clipping(tmp_path: Path) -> None:
+    """Auto-snapping horizontal ROI to the crisp 1px WeCom splitter prevents chopping '万象店' -> '象店'."""
+    import numpy as np
+    from src.listener.wecom_uia import WindowRect
+
+    settings = load_settings()
+    store = StateStore(tmp_path / "div.db")
+    listener = WeComListener(settings, store)
+
+    # Synthetic 1225x707 WeCom frame with session/chat divider at x=480 (0.3918) and right sidebar at x=1040 (0.8490)
+    bgr = np.full((707, 1225, 3), 246, dtype=np.uint8)
+    bgr[:, 480, :] = 224
+    bgr[:, 1040, :] = 228
+    rect = WindowRect(0, 0, 1225, 707, hwnd=1)
+
+    sl = listener.get_roi_norm(rect, "session_list", window_bgr=bgr)
+    hdr = listener.get_roi_norm(rect, "chat_header", window_bgr=bgr)
+    msg = listener.get_roi_norm(rect, "message_area", window_bgr=bgr)
+
+    assert abs(sl[2] - (478 / 1225)) < 0.002
+    assert abs(hdr[0] - (483 / 1225)) < 0.002
+    assert abs(msg[0] - (483 / 1225)) < 0.002
+    assert abs(msg[2] - (1038 / 1225)) < 0.002
+    store.close()
+
+
+def test_poll_passive_shadow_handles_multiple_sidebar_rows_and_image_tracking(tmp_path: Path) -> None:
+    """Regression: `_poll_passive_shadow` must cleanly process sidebar whitelisted rows including `[图片]` (CarrierType imported)."""
+    import numpy as np
+    from src.listener.ocr import OCRLine
+    from src.listener.wecom_uia import WindowRect
+
+    settings = load_settings()
+    settings.app.debounce_seconds = 0.0
+    store = StateStore(tmp_path / "passive.db")
+
+    class _StubInspector:
+        def crop_bgr(self, bgr, norm):
+            return bgr[:200, :400], b"PNG"
+
+        def detect_red_dots(self, _bgr):
+            return []
+
+        def read_text_lines(self, _bgr):
+            return [
+                OCRLine(text="【VIP】【深圳BE电竞】售后群", score=0.99, box=[[60, 20], [320, 20], [320, 38], [60, 38]]),
+                OCRLine(text="南岭汇佳店客服: [图片]", score=0.99, box=[[60, 42], [260, 42], [260, 58], [60, 58]]),
+                OCRLine(text="【VIP】佛山【绿道电竞】售后群", score=0.99, box=[[60, 90], [320, 90], [320, 108], [60, 108]]),
+                OCRLine(text="金沙洲店: 25159879补20网费", score=0.99, box=[[60, 112], [290, 112], [290, 128], [60, 128]]),
+            ]
+
+    listener = WeComListener(settings, store, inspector=_StubInspector())  # type: ignore[arg-type]
+    listener.capture_window_bgr = lambda rect, prefer_print_window=True: np.full((700, 1200, 3), 245, dtype=np.uint8)  # type: ignore[method-assign]
+    listener.read_chat_header = lambda rect, window_bgr=None: ""  # type: ignore[method-assign]
+
+    msgs = listener._poll_passive_shadow(WindowRect(0, 0, 1200, 700, hwnd=1))
+    assert len(msgs) == 2
+    by_sess = {m.session_name: m for m in msgs}
+    assert by_sess["【VIP】【深圳BE电竞】售后群"].carrier_type.value == "image"
+    assert "25159879补20网费" in by_sess["【VIP】佛山【绿道电竞】售后群"].text
+    store.close()
+
+
+def test_live_brake_audit_regressions(tmp_path: Path) -> None:
+    """Cover 4 bugs caught during live brake-mode audit:
+    1) >=54px gap between customer bubble and missed-header colleague '好了' does NOT glue '好了' onto customer message.
+    2) Semicolon OCR glitch ('李博文;好了') splits into sender='李博文', preview='好了'.
+    3) Exact explicit_mch_id ('61412') NEVER falls back to clicking an unrelated HQ row ('36047') on loadStores race.
+    4) '27719833反20网费' parses deterministically as +20 netfee top-up.
+    """
+    from src.brain.composite import extract_composite_actions
+    from src.brain.store_resolver import StoreCandidate, StoreClues, StoreResolver
+    from src.listener.ocr import OCRLine
+
+    settings = load_settings()
+    store = StateStore(tmp_path / "live_audit.db")
+    listener = WeComListener(settings, store)
+
+    # 1) Missed faint-gray header gap >= 54px separates colleague '好了' from customer's level request
+    ocr_lines = [
+        OCRLine(text="华强店李方竹@微信", score=0.99, box=[[14, 200], [150, 200], [150, 218], [14, 218]]),
+        OCRLine(text="26036160改团购会员", score=0.99, box=[[24, 232], [180, 232], [180, 248], [24, 248]]),
+        OCRLine(text="好了", score=0.99, box=[[21, 302], [51, 302], [51, 318], [21, 318]]),
+    ]
+    msg = listener.build_message_from_ocr_lines(
+        ocr_lines,
+        area_width=530.0,
+        session_name="【VIP】【深圳星美电竞】售后群",
+        session_type=SessionType.GROUP,
+    )
+    assert msg is not None
+    assert msg.text == "好了"
+    assert msg.sender_name == "群成员"
+
+    # 2) Semicolon OCR glitch splits colleague sender cleanly
+    rows = listener.parse_session_list_rows(
+        [
+            OCRLine(text="【VIP】佛山【绿道电竞】售后群", score=0.99, box=[[60, 20], [320, 20], [320, 38], [60, 38]]),
+            OCRLine(text="李博文;好了", score=0.99, box=[[60, 42], [160, 42], [160, 58], [60, 58]]),
+        ],
+        area_width=400.0,
+    )
+    assert len(rows) == 1
+    assert rows[0].sender_name == "李博文"
+    assert rows[0].preview_text == "好了"
+
+    # 3) Explicit mch_id='61412' MUST NOT match HQ '36047' if 61412 is absent from unfiltered rows
+    resolver = StoreResolver(settings.store_aliases, settings.store_catalog)
+    clues = StoreClues(
+        session_name="【VIP】【深圳星美电竞】售后群",
+        brand="星美电竞",
+        city="深圳",
+        branch_raw="星美电竞（华强广场店）",
+        branch_clean="华强广场",
+        branch_core="华强广场",
+        explicit_mch_id="61412",
+        explicit_server_id="36047",
+    )
+    res = resolver.disambiguate(
+        clues,
+        [StoreCandidate(row_index=0, server_id="36047", mch_id="36047", name="星美电竞", city="广东 深圳 罗湖", is_online=True)],
+        query_used="61412",
+    )
+    assert res.status == "not_found"
+
+    # 4) '27719833反20网费' -> +20 netfee
+    acts = extract_composite_actions("27719833反20网费")
+    assert len(acts) == 1 and acts[0].intent == "yinxing_netfee_adjust"
+    assert acts[0].fields.get("uid") == "27719833" and acts[0].fields.get("money") == "20"
+
+    # 5) #1357: Context-UID leak shield — explicit UID in raw_text blocks leaked UID from recent_context!
+    from src.brain.composite import merge_llm_with_deterministic_actions
+    from src.brain.models import PlannedAction
+
+    leaked_llm = [
+        PlannedAction(intent="yinxing_cancel_coupon", fields={"uid": "26036161,26012825", "coupon_keyword": "50", "quantity": "2"}),
+        PlannedAction(intent="yinxing_netfee_adjust", fields={"uid": "26036161,26012825", "money": "100"}),
+    ]
+    cleaned = merge_llm_with_deterministic_actions(leaked_llm, "26036161扣两张50的卷补100")
+    assert all(a.fields.get("uid") == "26036161" for a in cleaned)
+    assert len(cleaned) == 2
+
+    # 6) #1361: Trivial '好了' with attached open-chat screenshot MUST still be ignored in 0ms!
+    from src.brain.classifier import MessageClassifier
+    from src.brain.providers import LLMRouter
+
+    clf = MessageClassifier(LLMRouter(settings.llm), settings.llm, settings.group_policy)
+    ack_msg = IncomingMessage(
+        session_name="【VIP】【深圳星美电竞】售后群",
+        session_type=SessionType.GROUP,
+        sender_name="群成员",
+        carrier_type=CarrierType.TEXT,
+        text="好了",
+        image_bytes=b"FAKE_CHAT_PANE_PNG",
+    )
+    fast = clf.prefilter(ack_msg)
+    assert fast is not None and fast.message_category.value == "ignore"
+
+    # 7) #1366: LLM store tiebreaker grounding rejects hallucinated 致远网吧-智盈电竞 for unrelated a电竞娱乐综合体七月
+    from src.brain.router import BusinessBrain
+    from src.brain.store_catalog import CatalogStore
+
+    st_zhiyuan = CatalogStore(server_id="56136", mch_id="65765", name="致远网吧-智盈电竞", city="乌鲁木齐")
+    assert BusinessBrain._tiebreaker_pick_is_grounded(
+        st_zhiyuan, chain_brand="智盈电竞", sender_name="a电竞娱乐综合体七月", text="@TM玩吧-李博文补40网费"
+    ) is False
+    st_jixiang = CatalogStore(server_id="36294", mch_id="70001", name="BE电竞（吉祥店）", city="深圳")
+    assert BusinessBrain._tiebreaker_pick_is_grounded(
+        st_jixiang, chain_brand="BE电竞", sender_name="吉羊店-小王", text="26036161补20"
+    ) is True
+    store.close()

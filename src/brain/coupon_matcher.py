@@ -55,18 +55,41 @@ _PROMO_PAIR_RE = re.compile(r"(?:满|充)?(\d+(?:\.\d+)?)\s*(?:得|送|减|抵)\
 _DATE_RE = re.compile(r"(20\d{2})[-./年](\d{1,2})[-./月](\d{1,2})日?")
 
 SYNONYM_FAMILIES: dict[str, tuple[str, ...]] = {
-    "overnight": ("通宵", "夜机", "包夜", "夜场", "通宵包", "夜包"),
-    "morning": ("早包", "早鸟", "早机", "包早", "早场", "早间", "晨包"),
+    "overnight": ("通宵", "夜机", "包夜", "夜场", "通宵包", "夜包", "深夜", "熬夜", "夜班", "晚包"),
+    "morning": ("早包", "早鸟", "早机", "包早", "早场", "早间", "晨包", "早晨", "早班", "早段", "早起", "上午"),
     "allday": ("包天", "全天", "日包"),
-    "drink": ("饮品", "饮料", "水票", "奶茶", "咖啡", "果茶", "现调"),
+    "drink": (
+        "饮品",
+        "饮料",
+        "自制饮品",
+        "水吧",
+        "水票",
+        "奶茶",
+        "咖啡",
+        "果茶",
+        "柠檬茶",
+        "茶饮",
+        "果汁",
+        "可乐",
+        "雪碧",
+        "红牛",
+        "矿泉水",
+        "气泡水",
+        "冰红茶",
+        "功能饮料",
+        "特调",
+        "现调",
+        "现磨",
+    ),
 }
 
 # Canonical search expansions when querying Yinxing /goods?name=<kw>
+# Includes short 1-char fallbacks ('早'/'夜'/'饮') so stores with non-standard names (e.g. '夜机券(自动)', '早场特惠') always show up!
 FAMILY_SEARCH_TERMS: dict[str, list[str]] = {
-    "overnight": ["通宵", "夜机", "包夜"],
-    "morning": ["早包", "早鸟", "早机", "包早"],
+    "overnight": ["夜机", "通宵", "包夜", "夜场", "夜"],
+    "morning": ["早机", "早包", "早鸟", "包早", "早场", "上午", "早"],
     "allday": ["包天", "全天", "日包"],
-    "drink": ["饮品", "饮料", "水票"],
+    "drink": ["饮品", "饮料", "水吧", "水票", "奶茶", "咖啡", "饮"],
 }
 
 ALL_AREA_MARKERS: tuple[str, ...] = (
@@ -656,6 +679,7 @@ def build_issue_search_queries(coupon_name: str) -> list[str]:
             _add(f"{hrs:g}小时")
         if core and core not in queries:
             _add(core)
+        _add("小时")
         return queries
 
     # 2) Overnight / Morning / Allday / Drink synonym families
@@ -892,23 +916,34 @@ def select_issue_coupon_candidate(
             continue
 
         # 4) Area tier evaluation
+        # When customer requests a specific zone (e.g. '4小时大厅包时券'):
+        #   Tier 4 = exact requested zone match (best!)
+        #   Tier 3 = explicit 全区域/全场/通用 fallback (works in any zone!)
+        #   Tier 2 = generic unrestricted coupon with NO conflicting zone markers (e.g. '4小时上网券')
+        #   Reject = coupon restricted to a DIFFERENT conflicting zone (e.g. '包间4小时' when user asked for '大厅')
         cand_all_area = has_all_area_marker(cand.name)
         cand_zones = extract_zone_markers(cand.name)
 
         if req_zones:
-            # User explicitly requested a zone (e.g. '包间5小时' / '畅享单人包的包天券')
             matched_zones = sum(1 for z in req_zones if z in cand.name.lower())
-            if matched_zones == 0:
+            if matched_zones == len(req_zones):
+                area_tier = 4
+            elif matched_zones > 0:
+                area_tier = 3
+            elif cand_all_area:
+                area_tier = 3  # Fallback #1: explicit 全区域 / 全场 / 通用 coupon
+            elif not cand_zones:
+                area_tier = 2  # Fallback #2: generic unrestricted coupon (e.g. '4小时上网券' has no zone limit)
+            else:
                 rejected.append(
                     {
                         "id": cand.id,
                         "name": cand.name,
                         "limit": cand.limit,
-                        "reason": f"未匹配指定区域({','.join(req_zones)})",
+                        "reason": f"区域冲突(要求{','.join(req_zones)}，该券仅限{','.join(cand_zones)})",
                     }
                 )
                 continue
-            area_tier = 3 if matched_zones == len(req_zones) else 2
         else:
             if cand_all_area:
                 area_tier = 3  # Explicit 全区域 / 全场 / 通用 / 不限区域
@@ -952,11 +987,14 @@ def select_issue_coupon_candidate(
 
     eligible_scored.sort(key=lambda x: x[0], reverse=True)
     best_rank, best_cand, best_why, best_area_tier = eligible_scored[0]
-    area_label = (
-        "指定区域匹配"
-        if req_zones
-        else ("全区域优先" if best_area_tier == 3 else "通用无区域限制")
-    )
+    if req_zones:
+        area_label = (
+            "指定区域精准匹配"
+            if best_area_tier >= 4
+            else ("无对应区券·自动降级全区域券" if best_area_tier == 3 else "无对应区券·自动降级通用全区券")
+        )
+    else:
+        area_label = "全区域优先" if best_area_tier == 3 else "通用无区域限制"
 
     eligible_dump = [
         {

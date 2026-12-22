@@ -116,6 +116,18 @@ def simulate_flow_plan(
                 plan_desc = "清除全部本金（清除本金+确认弹窗）+ 扣除全部赠送网费（补网费填入负赠送余额）"
             entry["plan"] = plan_desc
             variables.setdefault("clear_summary", plan_desc)
+        elif step.type == "select_yinxing_deduct_coupons":
+            dkw = _resolve_value(step.value or "{{deduct_keyword}}", variables, step.default_value)
+            entry["deduct_keyword"] = dkw
+            entry["rules"] = (
+                f"点击「选择清除」打开抵扣券明细弹窗，按关键词「{dkw}」筛选勾选对应抵扣券"
+                if dkw
+                else "点击「选择清除」打开抵扣券明细弹窗，默认全选全部抵扣券并在确认清除前刹车待核对"
+            )
+            variables.setdefault(
+                "matched_deduct_summary",
+                f"匹配「{dkw}」的抵扣券" if dkw else "弹窗内已选抵扣券",
+            )
         elif step.type == "check_coupon_checkboxes":
             qty_str = _resolve_value(step.value or "{{quantity}}", variables, step.default_value or "1")
             entry["selector"] = step.selector
@@ -250,6 +262,17 @@ def _execute_select_yinxing_store(
     if not queries:
         return None, "未能提取到任何门店搜索关键词（群名、群昵称和正文均无门店线索）", {}
 
+    # Wait for Yinxing's async GET /api/account/stores (12k+ stores) to finish populating #ncj-store-table
+    # BEFORE filling input[data-top="mch_id"], otherwise loadStores() finishes mid-search and overwrites the filter!
+    if hasattr(page, "locator"):
+        try:
+            page.locator("#ncj-store-table tbody tr[data-idx]").first.wait_for(
+                state="attached",
+                timeout=10000,
+            )
+        except Exception:
+            pass
+
     # Clear stale server_id so previous selections do not pollute filtering
     try:
         page.locator('input[data-top="server_id"]').first.fill("")
@@ -266,6 +289,22 @@ def _execute_select_yinxing_store(
         # Wait for Yinxing's instant filter + online-status probe (220ms debounce)
         time.sleep(0.55)
         candidates = _read_yinxing_store_candidates(page)
+        # Defense against late loadStores() render overwriting our filter mid-sleep:
+        # if searching an exact numeric mch_id returned >20 unfiltered rows (or 0 rows on first try), re-apply once!
+        if re.fullmatch(r"\d{4,7}", q.strip()) and (
+            len(candidates) > 20
+            or (len(candidates) == 0 and len(tried_queries) == 1)
+            or (
+                clues.explicit_mch_id
+                and q.strip() == clues.explicit_mch_id
+                and not any(c.mch_id.strip() == clues.explicit_mch_id for c in candidates)
+            )
+        ):
+            time.sleep(0.6)
+            page.locator('input[data-top="mch_id"]').first.fill("")
+            page.locator('input[data-top="mch_id"]').first.fill(q)
+            time.sleep(0.55)
+            candidates = _read_yinxing_store_candidates(page)
         if not candidates:
             last_reason = f"搜索「{q}」无命中门店"
             continue
@@ -277,6 +316,7 @@ def _execute_select_yinxing_store(
         if result.status == "matched" and result.selected is not None:
             sel = result.selected
             page.locator(f'#ncj-store-table tbody tr[data-idx="{sel.row_index}"]').first.click()
+            time.sleep(0.15)
             return sel, result.reason, {
                 "query_used": q,
                 "tried_queries": tried_queries,
@@ -472,19 +512,31 @@ def _execute_select_yinxing_issue_coupon(
     coupon_name: str,
     timeout_ms: int = 12000,
 ) -> tuple[bool, str, dict[str, Any]]:
-    """Progressive sub-store-ONLY search (`查询子门店优惠券`), filter limited/expired, prefer 全区域."""
+    """Progressive sub-store-ONLY search (`查询子门店优惠券`), filter limited/expired, prefer exact zone > 全区域 > generic.
+
+    If keyword searches return 0 eligible matches, appends one final empty-keyword (`""`) query
+    to scan the store's full sub-store coupon list locally so non-standard names are never missed.
+    """
+    from src.brain.coupon_matcher import extract_zone_markers
+
     queries = build_issue_search_queries(coupon_name)
     if not queries:
         return False, "缺少要发放的优惠券名称关键词", {"status": "empty_keyword"}
+    # Append empty-string full-list fallback at the very end (only reached if all keyword queries fail)
+    search_plan = [*queries, ""]
+    immediate_tier = 4 if extract_zone_markers(coupon_name) else 3
 
     tried_queries: list[str] = []
     all_rejected: list[dict[str, Any]] = []
     seen_rej_ids: set[str] = set()
-    best_fallback: tuple[str, Any] | None = None  # (query, IssueSelectResult) when area_tier == 2
-    last_query_run = ""
+    best_fallback: tuple[int, str, Any] | None = None  # (area_tier, query, IssueSelectResult)
+    last_query_run = "__unset__"
 
-    for q in queries:
-        tried_queries.append(q)
+    for q in search_plan:
+        # Only run the final empty-keyword full scan if NO match was found by keyword queries yet
+        if q == "" and best_fallback is not None:
+            break
+        tried_queries.append(q if q else "<子门店全量>")
         last_query_run = q
         page.locator('label.ifield:has-text("优惠券名") input').first.fill(q)
         # Strictly SUB-STORE ONLY (坑 3: 发券只发子门店券，绝不查主门店！)
@@ -498,27 +550,27 @@ def _execute_select_yinxing_issue_coupon(
             rid = str(rej.get("id") or rej.get("name") or "")
             if rid not in seen_rej_ids:
                 seen_rej_ids.add(rid)
-                all_rejected.append({**rej, "query": q})
+                all_rejected.append({**rej, "query": q or "<全量>"})
 
         if res.status == "matched" and res.selected is not None:
-            top_tier = res.eligible[0].get("area_tier", 2) if res.eligible else 2
-            if top_tier >= 3:
-                # Found explicit 全区域 or explicit requested-zone match -> pick immediately!
+            top_tier = int(res.eligible[0].get("area_tier", 2)) if res.eligible else 2
+            if top_tier >= immediate_tier:
+                # Found ideal match (exact requested zone Tier 4, or explicit 全区域 Tier 3 when no zone requested)
                 sel = res.selected
                 page.locator(f'tr[data-issue-cand="{sel.row_index}"]').first.dblclick()
                 return True, res.reason, {
-                    "query_used": q,
+                    "query_used": q or "<子门店全量>",
                     "tried_queries": tried_queries,
                     "selected": sel.model_dump(),
                     "eligible": res.eligible,
                     "rejected": all_rejected,
                 }
-            # Tier-2 generic match: remember as fallback while checking remaining queries for explicit 全区域
-            if best_fallback is None:
-                best_fallback = (q, res)
+            # Remember highest-tier fallback (e.g. Tier 3 全区域 beats Tier 2 generic) while checking remaining queries
+            if best_fallback is None or top_tier > best_fallback[0]:
+                best_fallback = (top_tier, q, res)
 
     if best_fallback is not None:
-        fb_q, fb_res = best_fallback
+        _, fb_q, fb_res = best_fallback
         sel = fb_res.selected
         if last_query_run != fb_q:
             # Re-run the fallback query so tr[data-issue-cand] DOM matches sel.row_index!
@@ -531,7 +583,7 @@ def _execute_select_yinxing_issue_coupon(
                 sel = refetched.selected
         page.locator(f'tr[data-issue-cand="{sel.row_index}"]').first.dblclick()
         return True, fb_res.reason, {
-            "query_used": fb_q,
+            "query_used": fb_q or "<子门店全量>",
             "tried_queries": tried_queries,
             "selected": sel.model_dump(),
             "eligible": fb_res.eligible,
@@ -582,6 +634,378 @@ def parse_member_balances_from_logs(log_lines: list[str], uid: str = "") -> tupl
             except ValueError:
                 continue
     return None, None
+
+
+_YINXING_WRITE_API_PATHS = (
+    "/api/tools/netfee/topup",
+    "/api/tools/netfee/auto",
+    "/api/coupons/issue-send",
+    "/api/coupons/cancel",
+    "/api/tools/member/update-level",
+    "/api/tools/member/update-points",
+    "/api/tools/member/del-money",
+    "/api/tools/member/clear-treat",
+    "/api/tools/member/unbind",
+    "/api/tools/member/clear-coupons",
+    "/api/tools/member/clear-coupons-selected",
+    "/api/tools/member/close-user",
+    "/api/tools/member/egg-adjust",
+)
+
+_YINXING_LOG_ERR_TOKENS = (
+    "❌",
+    "失败",
+    "异常",
+    "余额不足",
+    "积分不足",
+    "会员不存在",
+    "非法会员",
+    "未找到",
+    "登录已过期",
+    "登录态",
+    "跳回登录页",
+    "请求失败",
+    "错误",
+    "无权限",
+)
+_YINXING_LOG_OK_TOKENS = ("✅", "成功", "清零完成", "选择清除完成", "没有可清零")
+
+
+def _read_yinxing_log_entries(page: Any) -> list[dict[str, Any]]:
+    """Read `.log-body .log-line` entries (newest first) with CSS error/warn class metadata."""
+    if hasattr(page, "evaluate"):
+        try:
+            res = page.evaluate(
+                """() => {
+                    const els = document.querySelectorAll('.log-body .log-line');
+                    return Array.from(els).slice(0, 20).map(e => ({
+                        text: (e.textContent || '').trim(),
+                        is_err: e.classList.contains('err'),
+                        is_warn: e.classList.contains('warn'),
+                    })).filter(x => x.text);
+                }"""
+            )
+            if isinstance(res, list):
+                return [item for item in res if isinstance(item, dict) and item.get("text")]
+        except Exception:
+            pass
+    return []
+
+
+def _read_yinxing_error_toasts(page: Any) -> list[str]:
+    """Read visible Yinxing red error toast notifications (`.ncj-toast.err`)."""
+    if hasattr(page, "evaluate"):
+        try:
+            res = page.evaluate(
+                """() => {
+                    const els = document.querySelectorAll('.ncj-toast.err, .toast.err');
+                    return Array.from(els).map(e => (e.textContent || '').replace(/看日志$/g, '').trim()).filter(Boolean);
+                }"""
+            )
+            if isinstance(res, list):
+                return [str(x) for x in res if str(x).strip()]
+        except Exception:
+            pass
+    return []
+
+
+def evaluate_yinxing_api_payload(
+    status_code: int,
+    payload: Any,
+    *,
+    url: str = "",
+) -> tuple[bool, bool, str]:
+    """Strictly verify a Yinxing backend HTTP response.
+
+    Returns ``(ok, login_expired, message)``.
+    Crucially checks per-UID ``results[*].ok`` AND ``fail_count == 0`` because Yinxing routers
+    often return top-level ``{"ok": true, "results": [{"uid": "...", "ok": false, "msg": "..."}]}``.
+    """
+    if status_code == 401:
+        return False, True, "银杏网页版登录态已失效 (HTTP 401)"
+    if status_code >= 400:
+        detail = ""
+        if isinstance(payload, dict):
+            detail = str(payload.get("detail") or payload.get("message") or payload.get("msg") or "").strip()
+        elif isinstance(payload, str):
+            detail = payload.strip()[:160]
+        return False, False, f"银杏接口返回异常 (HTTP {status_code})：{detail or url}"
+
+    if not isinstance(payload, dict):
+        return False, False, f"银杏接口返回非 JSON 响应：{str(payload)[:120]}"
+
+    # 1) Check batch per-UID results list (netfee/topup, update-level, del-money, unbind, clear-treat, etc.)
+    results = payload.get("results")
+    if isinstance(results, list) and results:
+        failed_parts: list[str] = []
+        ok_parts: list[str] = []
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            uid_s = str(item.get("uid") or "").strip()
+            msg_s = str(item.get("msg") or item.get("message") or item.get("error") or item.get("text") or "").strip()
+            prefix = f"会员[{uid_s}]" if uid_s else "项"
+            if item.get("ok") is False:
+                failed_parts.append(f"{prefix}：{msg_s or '执行失败'}")
+            else:
+                ok_parts.append(f"{prefix}{('：' + msg_s) if msg_s else '成功'}")
+        if failed_parts:
+            prefix_ok = f"（另有 {len(ok_parts)} 项成功）" if ok_parts else ""
+            return False, False, f"银杏后台执行失败：{'; '.join(failed_parts)}{prefix_ok}"
+        return True, False, "；".join(ok_parts) or "操作成功"
+
+    # 2) Check coupon clear counts (`clear-coupons`, `clear-coupons-selected`)
+    if "fail_count" in payload and int(payload.get("fail_count") or 0) > 0:
+        ok_c = int(payload.get("ok_count") or 0)
+        fail_c = int(payload.get("fail_count") or 0)
+        return False, False, f"银杏后台清除抵扣券部分失败：成功 {ok_c} 张，失败 {fail_c} 张"
+
+    # 3) Check top-level ok flag (issue-send, cancel, update-points, etc.)
+    raw = payload.get("raw") if isinstance(payload.get("raw"), dict) else {}
+    msg = str(
+        payload.get("message")
+        or payload.get("msg")
+        or payload.get("detail")
+        or raw.get("message")
+        or raw.get("msg")
+        or ""
+    ).strip()
+    if payload.get("ok") is False:
+        return False, False, f"银杏后台返回失败：{msg or '未知错误'}"
+    if "ok_count" in payload and not msg:
+        ok_c = int(payload.get("ok_count") or 0)
+        tot_m = payload.get("total_money", 0)
+        msg = f"清除完成：成功 {ok_c} 张，共 {tot_m} 元" if ok_c > 0 else "该会员当前没有可清零的抵扣券"
+    return True, False, msg or "操作成功"
+
+
+def evaluate_yinxing_log_and_toast(
+    new_logs: list[dict[str, Any]],
+    error_toasts: list[str],
+    *,
+    fallback_log_text: str = "",
+) -> tuple[bool | None, str]:
+    """Inspect newly emitted Yinxing SSE `.log-line` entries and `.ncj-toast.err` popups.
+
+    Returns ``(True | False | None, message)``.
+    """
+    if error_toasts:
+        return False, f"银杏页面报错弹窗：{error_toasts[0]}"
+
+    for entry in new_logs:
+        txt = str(entry.get("text") or "").strip()
+        if not txt:
+            continue
+        if entry.get("is_err") or any(tok in txt for tok in _YINXING_LOG_ERR_TOKENS):
+            return False, txt
+    for entry in new_logs:
+        txt = str(entry.get("text") or "").strip()
+        if txt and any(tok in txt for tok in _YINXING_LOG_OK_TOKENS):
+            return True, txt
+
+    fb = (fallback_log_text or "").strip()
+    if fb:
+        if any(tok in fb for tok in _YINXING_LOG_ERR_TOKENS):
+            return False, fb
+        if any(tok in fb for tok in _YINXING_LOG_OK_TOKENS):
+            return True, fb
+    return None, fb
+
+
+def _click_and_verify_yinxing_submit(
+    page: Any,
+    selector: str,
+    *,
+    accept_dialog: bool = False,
+    busy_btn_text: str = "",
+    timeout_ms: int = 15000,
+) -> dict[str, Any]:
+    """Click a Yinxing write-submit button and verify execution via 3 independent layers:
+    1) Intercepted backend HTTP response (`/api/tools/*`, `/api/coupons/*`)
+    2) Newly arrived SSE `.log-body .log-line` entry (checking `.err` class / ❌ / ✅)
+    3) Frontend `.ncj-toast.err` error popup
+    """
+    is_real_playwright = hasattr(page, "on") and hasattr(page, "remove_listener") and hasattr(page, "evaluate")
+    if not is_real_playwright:
+        if accept_dialog and hasattr(page, "once"):
+            page.once("dialog", lambda dialog: dialog.accept())
+        page.locator(selector).first.click()
+        return {"ok": True, "verified": False, "source": "mock_no_http", "message": "", "login_expired": False}
+
+    before_entries = _read_yinxing_log_entries(page)
+    before_top = before_entries[0]["text"] if before_entries else ""
+    before_count = len(before_entries)
+    captured_resps: list[dict[str, Any]] = []
+
+    def _on_response(resp: Any) -> None:
+        try:
+            req = getattr(resp, "request", None)
+            method = str(getattr(req, "method", "") or "").upper()
+            url = str(getattr(resp, "url", "") or "")
+            if method != "POST":
+                return
+            if not any(p in url for p in _YINXING_WRITE_API_PATHS):
+                return
+            status = int(getattr(resp, "status", 0) or 0)
+            try:
+                body = resp.json()
+            except Exception:
+                try:
+                    body = resp.text()
+                except Exception:
+                    body = ""
+            captured_resps.append({"status": status, "url": url, "payload": body})
+        except Exception:
+            pass
+
+    page.on("response", _on_response)
+    try:
+        if accept_dialog and hasattr(page, "once"):
+            page.once("dialog", lambda dialog: dialog.accept())
+        page.locator(selector).first.click()
+
+        deadline = time.monotonic() + max(3.0, timeout_ms / 1000.0)
+        resp_seen_at: float | None = None
+        new_logs: list[dict[str, Any]] = []
+        err_toasts: list[str] = []
+
+        while time.monotonic() < deadline:
+            time.sleep(0.15)
+            err_toasts = _read_yinxing_error_toasts(page)
+            cur_entries = _read_yinxing_log_entries(page)
+            if cur_entries and (cur_entries[0]["text"] != before_top or len(cur_entries) > before_count):
+                new_logs = []
+                for ent in cur_entries:
+                    if before_top and ent["text"] == before_top:
+                        break
+                    new_logs.append(ent)
+            if captured_resps and resp_seen_at is None:
+                resp_seen_at = time.monotonic()
+            # Stop early once HTTP response arrived + brief grace for SSE log DOM render
+            if resp_seen_at is not None and (new_logs or err_toasts or (time.monotonic() - resp_seen_at) >= 0.6):
+                break
+            # Client-side validation error toast without firing HTTP request
+            if err_toasts and not captured_resps and (time.monotonic() + 1.0 < deadline):
+                time.sleep(0.2)
+                if not captured_resps:
+                    break
+
+        if busy_btn_text:
+            _wait_yinxing_button_idle(page, busy_btn_text, timeout_ms=min(4000, timeout_ms))
+
+        # Re-read DOM once more after busy clears
+        err_toasts = _read_yinxing_error_toasts(page) or err_toasts
+        cur_entries = _read_yinxing_log_entries(page)
+        if cur_entries and (cur_entries[0]["text"] != before_top or len(cur_entries) > before_count):
+            new_logs = []
+            for ent in cur_entries:
+                if before_top and ent["text"] == before_top:
+                    break
+                new_logs.append(ent)
+    finally:
+        try:
+            page.remove_listener("response", _on_response)
+        except Exception:
+            pass
+
+    # Layer 1: Direct HTTP API payload verdict
+    api_ok: bool | None = None
+    api_msg = ""
+    login_expired = False
+    api_meta: dict[str, Any] = {}
+    if captured_resps:
+        all_ok = True
+        msgs: list[str] = []
+        for r_info in captured_resps:
+            r_ok, r_exp, r_msg = evaluate_yinxing_api_payload(
+                int(r_info["status"]),
+                r_info["payload"],
+                url=str(r_info["url"]),
+            )
+            if r_exp:
+                login_expired = True
+            if not r_ok:
+                all_ok = False
+            if r_msg:
+                msgs.append(r_msg)
+        api_ok = all_ok
+        api_msg = "；".join(msgs)
+        last_r = captured_resps[-1]
+        api_meta = {"http_status": last_r["status"], "api_url": last_r["url"], "api_ok": api_ok}
+
+    # Layer 2 & 3: SSE log & red error toast verdict
+    dom_ok, dom_msg = evaluate_yinxing_log_and_toast(new_logs, err_toasts)
+
+    if login_expired:
+        return {
+            "ok": False,
+            "verified": True,
+            "login_expired": True,
+            "source": "http_api",
+            "message": api_msg or "银杏网页版登录态已失效 (HTTP 401)",
+            "log_line": dom_msg,
+            "toast": err_toasts[0] if err_toasts else "",
+            **api_meta,
+        }
+
+    if api_ok is False:
+        return {
+            "ok": False,
+            "verified": True,
+            "login_expired": False,
+            "source": "http_api",
+            "message": api_msg or dom_msg or "银杏后台接口返回失败",
+            "log_line": dom_msg,
+            "toast": err_toasts[0] if err_toasts else "",
+            **api_meta,
+        }
+
+    if err_toasts or dom_ok is False:
+        return {
+            "ok": False,
+            "verified": True,
+            "login_expired": False,
+            "source": "toast" if err_toasts else "sse_log",
+            "message": dom_msg or api_msg or "银杏页面提示操作失败",
+            "log_line": new_logs[0]["text"] if new_logs else "",
+            "toast": err_toasts[0] if err_toasts else "",
+            **api_meta,
+        }
+
+    if api_ok is True:
+        best_msg = (new_logs[0]["text"] if new_logs else "") or api_msg or "操作成功"
+        return {
+            "ok": True,
+            "verified": True,
+            "login_expired": False,
+            "source": "http_api+sse_log" if new_logs else "http_api",
+            "message": best_msg,
+            "log_line": new_logs[0]["text"] if new_logs else "",
+            "toast": "",
+            **api_meta,
+        }
+
+    if dom_ok is True:
+        return {
+            "ok": True,
+            "verified": True,
+            "login_expired": False,
+            "source": "sse_log",
+            "message": dom_msg,
+            "log_line": dom_msg,
+            "toast": "",
+        }
+
+    # Neither HTTP API response nor new ✅ SSE log was received -> NEVER blindly claim success!
+    return {
+        "ok": False,
+        "verified": False,
+        "login_expired": False,
+        "source": "no_ack",
+        "message": "未收到银杏后台成功回执（接口无响应且无新增成功日志），为防误报已拦截转人工",
+        "log_line": "",
+        "toast": "",
+    }
 
 
 def _read_yinxing_log_lines(page: Any) -> list[str]:
@@ -704,8 +1128,20 @@ def _execute_clear_yinxing_netfee_balances(
         page.locator('label.ifield:has-text("网费备注") input').first.fill(remark)
         page.locator('.classic-main button.btn:has-text("清除本金")').first.click()
         page.locator("#ncj-cfm-ok").first.wait_for(state="visible", timeout=5000)
-        page.locator("#ncj-cfm-ok").first.click()
-        _wait_yinxing_button_idle(page, "清除本金", timeout_ms=timeout_ms)
+        v1 = _click_and_verify_yinxing_submit(
+            page,
+            "#ncj-cfm-ok",
+            busy_btn_text="清除本金",
+            timeout_ms=timeout_ms,
+        )
+        meta["phase1_verify"] = v1
+        if not v1["ok"]:
+            return (
+                False,
+                False,
+                f"清空网费第 1 步「清除本金 {p_str} 元」失败，已中止扣除赠送：{v1['message']}",
+                meta,
+            )
         meta["executed_parts"].append(f"清除本金 {p_str} 元")
 
     # Phase 2: 扣除全部赠送 (fill negative -gift into money and click 补网费)
@@ -713,11 +1149,155 @@ def _execute_clear_yinxing_netfee_balances(
         page.locator('input[data-top="uid"]').first.fill(uid)
         page.locator('input[data-top="money"]').first.fill(f"-{g_str}")
         page.locator('label.ifield:has-text("网费备注") input').first.fill(remark)
-        page.locator('.classic-main button.btn:has-text("补网费")').first.click()
-        _wait_yinxing_button_idle(page, "补网费", timeout_ms=timeout_ms)
+        v2 = _click_and_verify_yinxing_submit(
+            page,
+            '.classic-main button.btn:has-text("补网费")',
+            busy_btn_text="补网费",
+            timeout_ms=timeout_ms,
+        )
+        meta["phase2_verify"] = v2
+        if not v2["ok"]:
+            done_note = f"（注意：{meta['executed_parts'][0]}已执行）" if meta["executed_parts"] else ""
+            return (
+                False,
+                False,
+                f"清空网费第 2 步「扣除全部赠送 -{g_str} 元」失败{done_note}：{v2['message']}",
+                meta,
+            )
         meta["executed_parts"].append(f"扣除全部赠送 -{g_str} 元")
 
     return True, False, "、".join(meta["executed_parts"]), meta
+
+
+def _read_yinxing_deduct_coupon_items(page: Any) -> list[dict[str, Any]]:
+    """Read deduction coupon rows from Yinxing's `选择清除` modal (`.chk-list .chk-item`)."""
+    if not hasattr(page, "evaluate"):
+        return []
+    raw_items = page.evaluate(
+        """() => {
+            const items = document.querySelectorAll('.chk-list .chk-item');
+            return Array.from(items).map((el, i) => {
+                const inp = el.querySelector('input[type="checkbox"]');
+                const bs = el.querySelectorAll('b');
+                const txt = (el.textContent || '').trim();
+                const mId = txt.match(/ID\\s*[:：]\\s*([A-Za-z0-9_-]+)/i);
+                return {
+                    cidx: inp ? String(inp.dataset.cidx ?? i) : String(i),
+                    name: (bs[0]?.textContent || '').trim(),
+                    money: (bs[1]?.textContent || '').trim(),
+                    id: mId ? mId[1] : '',
+                    text: txt,
+                    checked: !!(inp && inp.checked),
+                };
+            });
+        }"""
+    )
+    if not isinstance(raw_items, list):
+        return []
+    return [item for item in raw_items if isinstance(item, dict)]
+
+
+def _match_deduct_coupon_item(item: dict[str, Any], keyword: str) -> bool:
+    """Match a deduction coupon item by exact balance amount, ID, or coupon name substring."""
+    kw = (keyword or "").strip().lower().replace("卷", "券")
+    if not kw:
+        return True
+    core = re.sub(r"(?:的)?(?:抵扣券|抵扣|代金券|优惠券|券|元|块)+$", "", kw).strip() or kw
+    name = str(item.get("name") or "").strip().lower()
+    money = str(item.get("money") or "").strip().lower()
+    cid = str(item.get("id") or "").strip().lower()
+    full_txt = str(item.get("text") or "").strip().lower()
+
+    if cid and (kw == cid or core == cid):
+        return True
+    if re.fullmatch(r"\d+(?:\.\d+)?", core):
+        target_val = float(core)
+        m_mon = re.search(r"\d+(?:\.\d+)?", money)
+        if m_mon and abs(float(m_mon.group(0)) - target_val) < 0.01:
+            return True
+        if re.search(rf"(?<!\d){re.escape(core)}(?!\d)", name):
+            return True
+        return False
+    return kw in name or core in name or core in full_txt
+
+
+def _execute_select_yinxing_deduct_coupons(
+    page: Any,
+    deduct_keyword: str,
+    timeout_ms: int = 12000,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Open Yinxing `?page=工具` `选择清除` modal and optionally filter checkboxes by `deduct_keyword`."""
+    page.locator('.classic-main button.btn:text-is("选择清除")').first.click()
+    _wait_yinxing_button_idle(page, "选择清除", timeout_ms=timeout_ms)
+
+    # Wait briefly for modal checkbox list to render (if member has 0 coupons, Yinxing shows toast & no modal)
+    if hasattr(page, "locator"):
+        try:
+            page.locator("#ncj-do-clear-sel").first.wait_for(
+                state="visible",
+                timeout=min(4000, max(1500, int(timeout_ms))),
+            )
+        except Exception:
+            pass
+
+    items = _read_yinxing_deduct_coupon_items(page)
+    if not items:
+        toast_txt = ""
+        try:
+            toast_txt = (page.locator(".ncj-toast, .toast").first.inner_text() or "").strip()
+        except Exception:
+            pass
+        msg = toast_txt or "该会员当前没有可清除的抵扣券（未弹出抵扣券选择列表）"
+        return False, msg, {"status": "empty_deduct_coupons", "items": []}
+
+    kw = (deduct_keyword or "").strip()
+    if kw:
+        matched = [it for it in items if _match_deduct_coupon_item(it, kw)]
+        if not matched:
+            avail_preview = "、".join(
+                f"{it.get('name') or '抵扣券'}({it.get('money') or '?'}元)" for it in items[:6]
+            )
+            return (
+                False,
+                f"抵扣券弹窗中未找到匹配「{kw}」的项（当前可用：{avail_preview}），已中止转人工核对！",
+                {"status": "no_match", "deduct_keyword": kw, "items": items},
+            )
+        matched_cidx = {str(it.get("cidx") or "") for it in matched}
+        if hasattr(page, "evaluate"):
+            page.evaluate(
+                """(keepSet) => {
+                    const keep = new Set(keepSet.map(String));
+                    const inputs = document.querySelectorAll('.chk-list .chk-item input[type="checkbox"]');
+                    inputs.forEach((inp, i) => {
+                        const key = String(inp.dataset.cidx ?? i);
+                        inp.checked = keep.has(key);
+                        inp.dispatchEvent(new Event('change', { bubbles: true }));
+                    });
+                }""",
+                list(matched_cidx),
+            )
+        summary_txt = "、".join(
+            f"{it.get('name') or '抵扣券'}({it.get('money') or '?'}元)" for it in matched[:5]
+        )
+        return True, f"已精准勾选 {len(matched)}/{len(items)} 张抵扣券：{summary_txt}", {
+            "deduct_keyword": kw,
+            "matched": matched,
+            "all_items": items,
+            "checked_count": len(matched),
+            "matched_deduct_summary": summary_txt,
+        }
+
+    # No specific keyword -> keep all deduction coupons checked so user sees full modal screenshot before confirming
+    summary_txt = f"共 {len(items)} 张：" + "、".join(
+        f"{it.get('name') or '抵扣券'}({it.get('money') or '?'}元)" for it in items[:5]
+    )
+    return True, f"已打开抵扣券选择弹窗（{summary_txt}）", {
+        "deduct_keyword": "",
+        "matched": items,
+        "all_items": items,
+        "checked_count": len(items),
+        "matched_deduct_summary": summary_txt,
+    }
 
 
 def _make_flow_handler(flow: ActionFlowConfig):
@@ -726,6 +1306,7 @@ def _make_flow_handler(flow: ActionFlowConfig):
         variables: dict[str, Any] = {"base_url": base_url, **fields}
         step_logs: list[dict[str, Any]] = []
         last_screenshot: str | None = None
+        last_submit_verify: dict[str, Any] | None = None
 
         for idx, step in enumerate(flow.steps, start=1):
             label = step.label or f"step_{idx}_{step.type}"
@@ -762,19 +1343,52 @@ def _make_flow_handler(flow: ActionFlowConfig):
                     {"index": idx, "type": "fill", "label": label, "selector": step.selector, "value": val, "status": "ok"}
                 )
             elif step.type == "click":
-                if step.accept_dialog and hasattr(ctx.page, "once"):
-                    ctx.page.once("dialog", lambda dialog: dialog.accept())
-                ctx.page.locator(step.selector).first.click()
-                step_logs.append(
-                    {
-                        "index": idx,
-                        "type": "click",
-                        "label": label,
-                        "selector": step.selector,
-                        "accept_dialog": step.accept_dialog,
-                        "status": "ok",
-                    }
-                )
+                if step.is_final_submit:
+                    v_res = _click_and_verify_yinxing_submit(
+                        ctx.page,
+                        step.selector,
+                        accept_dialog=step.accept_dialog,
+                        timeout_ms=step.timeout_ms or 15000,
+                    )
+                    last_submit_verify = v_res
+                    step_logs.append(
+                        {
+                            "index": idx,
+                            "type": "click",
+                            "label": label,
+                            "selector": step.selector,
+                            "accept_dialog": step.accept_dialog,
+                            "is_final_submit": True,
+                            "verify": v_res,
+                            "status": "ok" if v_res["ok"] else "backend_failed",
+                        }
+                    )
+                    if not v_res["ok"]:
+                        shot = ctx.save_screenshot(f"submit_failed_{flow.name}_step{idx}")
+                        return ActionResult(
+                            success=False,
+                            action_name=flow.name,
+                            login_expired=bool(v_res.get("login_expired")),
+                            error=str(v_res.get("message") or "银杏后台提交校验失败"),
+                            data={**variables, "_step_logs": step_logs, "_verify": v_res},
+                            screenshot_path=shot,
+                        )
+                    if v_res.get("message"):
+                        variables["op_result"] = str(v_res["message"])
+                else:
+                    if step.accept_dialog and hasattr(ctx.page, "once"):
+                        ctx.page.once("dialog", lambda dialog: dialog.accept())
+                    ctx.page.locator(step.selector).first.click()
+                    step_logs.append(
+                        {
+                            "index": idx,
+                            "type": "click",
+                            "label": label,
+                            "selector": step.selector,
+                            "accept_dialog": step.accept_dialog,
+                            "status": "ok",
+                        }
+                    )
             elif step.type == "dblclick":
                 ctx.page.locator(step.selector).first.dblclick()
                 step_logs.append({"index": idx, "type": "dblclick", "label": label, "selector": step.selector, "status": "ok"})
@@ -985,6 +1599,45 @@ def _make_flow_handler(flow: ActionFlowConfig):
                         "meta": clr_meta,
                     }
                 )
+            elif step.type == "select_yinxing_deduct_coupons":
+                dkw_val = _resolve_value(step.value or "{{deduct_keyword}}", variables, step.default_value)
+                ok_dk, dk_msg, dk_meta = _execute_select_yinxing_deduct_coupons(
+                    ctx.page,
+                    dkw_val,
+                    timeout_ms=step.timeout_ms or 12000,
+                )
+                if not ok_dk:
+                    shot = ctx.save_screenshot(f"deduct_coupon_failed_{flow.name}")
+                    step_logs.append(
+                        {
+                            "index": idx,
+                            "type": "select_yinxing_deduct_coupons",
+                            "label": label,
+                            "status": dk_meta.get("status", "failed"),
+                            "reason": dk_msg,
+                            "meta": dk_meta,
+                        }
+                    )
+                    return ActionResult(
+                        success=False,
+                        action_name=flow.name,
+                        error=dk_msg,
+                        data={**variables, "_step_logs": step_logs, "_deduct_coupon_meta": dk_meta},
+                        screenshot_path=shot,
+                    )
+                variables["matched_deduct_summary"] = dk_meta.get("matched_deduct_summary", dk_msg)
+                variables["checked_deduct_count"] = str(dk_meta.get("checked_count", 0))
+                step_logs.append(
+                    {
+                        "index": idx,
+                        "type": "select_yinxing_deduct_coupons",
+                        "label": label,
+                        "status": "ok",
+                        "reason": dk_msg,
+                        "checked_count": dk_meta.get("checked_count", 0),
+                        "matched": dk_meta.get("matched", []),
+                    }
+                )
             elif step.type == "check_coupon_checkboxes":
                 from src.brain.composite import parse_cn_int
 
@@ -1122,18 +1775,29 @@ def _make_flow_handler(flow: ActionFlowConfig):
                     ctx.page.keyboard.press(step.key or "Enter")
                 step_logs.append({"index": idx, "type": "press", "label": label, "key": step.key, "status": "ok"})
             elif step.type == "wait_selector":
+                # HTML <option> elements inside a closed <select> are always "hidden" in Playwright,
+                # so waiting for state="visible" on `select option[data-gp]` ALWAYS times out even after options load!
+                wait_state = (
+                    "attached"
+                    if re.search(r"(?:^|\s|>)option(?:\[|$|:|\.)", step.selector or "", re.IGNORECASE)
+                    else "visible"
+                )
                 ctx.page.locator(step.selector).first.wait_for(
-                    state="visible",
+                    state=wait_state,
                     timeout=step.timeout_ms or 10000,
                 )
-                step_logs.append({"index": idx, "type": "wait_selector", "label": label, "selector": step.selector, "status": "ok"})
+                step_logs.append({"index": idx, "type": "wait_selector", "label": label, "selector": step.selector, "state": wait_state, "status": "ok"})
             elif step.type == "wait_ms":
-                time.sleep(max(0, step.ms) / 1000.0)
-                step_logs.append({"index": idx, "type": "wait_ms", "label": label, "ms": step.ms, "status": "ok"})
+                # If final submit was already verified via live HTTP API + SSE log, skip redundant long blind wait
+                eff_ms = min(step.ms, 300) if (last_submit_verify and last_submit_verify.get("verified")) else step.ms
+                time.sleep(max(0, eff_ms) / 1000.0)
+                step_logs.append({"index": idx, "type": "wait_ms", "label": label, "ms": eff_ms, "status": "ok"})
             elif step.type == "extract_text":
                 extracted = (ctx.page.locator(step.selector).first.inner_text() or "").strip()
                 if step.save_as:
-                    variables[step.save_as] = extracted
+                    # Keep richer API-verified op_result if DOM extract returned empty
+                    if extracted or not variables.get(step.save_as):
+                        variables[step.save_as] = extracted
                 step_logs.append(
                     {
                         "index": idx,
@@ -1144,6 +1808,18 @@ def _make_flow_handler(flow: ActionFlowConfig):
                         "status": "ok",
                     }
                 )
+                # Final safety check on extracted op_result (covers FakePage / non-HTTP log error lines too)
+                if step.save_as == "op_result" and extracted:
+                    log_ok, log_msg = evaluate_yinxing_log_and_toast([], [], fallback_log_text=extracted)
+                    if log_ok is False:
+                        shot = ctx.save_screenshot(f"log_error_{flow.name}_step{idx}")
+                        return ActionResult(
+                            success=False,
+                            action_name=flow.name,
+                            error=f"银杏后台日志返回失败：{log_msg}",
+                            data={**variables, "_step_logs": step_logs, "_verify": last_submit_verify or {"ok": False, "source": "op_result_text", "message": log_msg}},
+                            screenshot_path=shot,
+                        )
             elif step.type == "screenshot":
                 last_screenshot = ctx.save_screenshot(f"{flow.name}_{label}")
                 step_logs.append(
@@ -1171,11 +1847,15 @@ def _make_flow_handler(flow: ActionFlowConfig):
         if not summary:
             summary = f"动作 {flow.title or flow.name} 执行完成"
 
+        extra_data: dict[str, Any] = {**variables, "_step_logs": step_logs}
+        if last_submit_verify is not None:
+            extra_data["_verify"] = last_submit_verify
+
         return ActionResult(
             success=True,
             action_name=flow.name,
             summary=summary,
-            data={**variables, "_step_logs": step_logs},
+            data=extra_data,
             screenshot_path=last_screenshot,
         )
 

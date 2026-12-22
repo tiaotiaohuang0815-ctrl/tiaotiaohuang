@@ -17,6 +17,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from src.brain.colleague_duty import ColleagueDutyConfig, is_company_colleague
+
 COMMON_PROVINCES = (
     "内蒙古", "黑龙江",
     "北京", "上海", "天津", "重庆", "河北", "山西", "辽宁", "吉林", "江苏", "浙江",
@@ -201,6 +203,7 @@ class StoreAliasesSettings(BaseModel):
     ignore_sender_patterns: list[str] = Field(
         default_factory=lambda: [r"TM\s*玩吧[-—_\s]", r"^A玩吧", r"旋转牛马", r"^小助手$"]
     )
+    colleague_duty: ColleagueDutyConfig = Field(default_factory=ColleagueDutyConfig)
     disambiguation: DisambiguationConfig = Field(default_factory=DisambiguationConfig)
 
 
@@ -622,8 +625,16 @@ class StoreResolver:
         self.catalog = catalog
         self.memory_engine = memory_engine
 
-    def is_ignored_sender(self, sender_name: str) -> bool:
-        return is_ignored_sender(sender_name, self.config.ignore_sender_patterns)
+    def is_ignored_sender(self, sender_name: str, discovered_colleagues: list[str] | None = None) -> bool:
+        if is_ignored_sender(sender_name, self.config.ignore_sender_patterns):
+            return True
+        if self.config.colleague_duty.enabled and is_company_colleague(
+            sender_name,
+            self.config.colleague_duty,
+            discovered_names=discovered_colleagues,
+        ):
+            return True
+        return False
 
     def resolve_clues(
         self,
@@ -851,7 +862,7 @@ class StoreResolver:
                 candidates=[],
             )
 
-        # 1) Exact mch_id match (e.g. from alias or explicit merchant ID)
+        # 1) Exact mch_id match (e.g. from alias, learned memory, or verified chain catalog)
         if clues.explicit_mch_id:
             for c in candidates:
                 if c.mch_id.strip() == clues.explicit_mch_id and (
@@ -865,6 +876,15 @@ class StoreResolver:
                         reason=f"精准命中商户ID {c.mch_id}（{c.name}）",
                         candidates=[{**c.model_dump(), "score": 100.0, "notes": ["商户ID精准匹配"]}],
                     )
+            # Hard safety: when explicitly querying by exact mch_id and that mch_id is NOT in candidates
+            # (e.g. loadStores race or migrated merchant), NEVER fall through to fuzzy scoring on unrelated HQ rows!
+            if query_used.strip() == clues.explicit_mch_id:
+                return StoreDisambiguationResult(
+                    status="not_found",
+                    query_used=query_used,
+                    reason=f"精确商户ID「{clues.explicit_mch_id}」未出现在当前筛选结果中（防误选其他门店/总店）",
+                    candidates=[c.model_dump() for c in candidates[:5]],
+                )
 
         # 2) Score all candidate rows by brand/sub-brand + branch + city + active-record hygiene + online status
         scored: list[tuple[float, list[str], StoreCandidate]] = []

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
-from typing import Any
+import time
+from typing import Any, Callable
 
 from src.brain.classifier import MessageClassifier
 from src.brain.composite import (
@@ -13,7 +15,7 @@ from src.brain.composite import (
     strip_at_mentions,
     validate_composite_risk,
 )
-from src.brain.memory import MemoryEngine, extract_dynamic_fields_for_intent
+from src.brain.memory import MemoryEngine, extract_dynamic_fields_for_intent, sort_intents_deduction_first, split_intents
 from src.brain.models import (
     ActionResult,
     BrainDecision,
@@ -27,6 +29,7 @@ from src.brain.providers import LLMError, LLMRequest, LLMRouter
 from src.brain.store_catalog import CatalogStore, StoreCatalogMatcher
 from src.brain.store_resolver import StoreClues, StoreResolver
 from src.config import Settings
+from src.ops.catalog_sync import auto_bind_group_from_cache
 
 logger = logging.getLogger(__name__)
 
@@ -64,12 +67,17 @@ class BusinessBrain:
         *,
         memory_engine: MemoryEngine | None = None,
         record_memory_hits: bool = True,
+        colleague_handled_checker: Callable[[str, float], dict[str, Any] | None] | None = None,
+        discovered_colleagues_getter: Callable[[], list[str]] | None = None,
     ) -> None:
         self.settings = settings
         self.llm_router = llm_router
         self.action_executor = action_executor
         self.memory_engine = memory_engine
         self.record_memory_hits = record_memory_hits
+        self.colleague_handled_checker = colleague_handled_checker
+        self.discovered_colleagues_getter = discovered_colleagues_getter
+        self._quick_phrase_cursors: dict[str, int] = {}
         self.store_resolver = StoreResolver(
             settings.store_aliases,
             settings.store_catalog,
@@ -80,13 +88,29 @@ class BusinessBrain:
             llm_config=settings.llm,
             group_policy=settings.group_policy,
             ignore_sender_patterns=settings.store_aliases.ignore_sender_patterns,
+            colleague_duty=settings.store_aliases.colleague_duty,
+            discovered_colleagues_getter=discovered_colleagues_getter,
         )
+
+    def _check_colleague_handled(self, msg: IncomingMessage, started_mono: float) -> dict[str, Any] | None:
+        if self.colleague_handled_checker is None:
+            return None
+        if not self.settings.store_aliases.colleague_duty.enabled:
+            return None
+        if (msg.msg_hash or "").startswith("sim_"):
+            return None
+        try:
+            return self.colleague_handled_checker(msg.session_name, started_mono)
+        except Exception as exc:
+            logger.debug("colleague_handled_checker error: %s", exc)
+            return None
 
     def _hit_memory(self, memory_id: int) -> None:
         if self.memory_engine is not None and self.record_memory_hits and memory_id:
             self.memory_engine.record_hit(memory_id)
 
     def process(self, msg: IncomingMessage) -> PipelineOutcome:
+        started_mono = time.monotonic()
         # 0) Check learned human-marked ignore_sender memory immediately
         if self.memory_engine is not None:
             ign_sender = self.memory_engine.is_ignored_sender(msg.session_name, msg.sender_name)
@@ -219,27 +243,46 @@ class BusinessBrain:
             )
         ):
             self._hit_memory(case_hit.memory_id)
-            recalled_fields = extract_dynamic_fields_for_intent(case_hit.resolved_intent, msg.text)
-            merged_fields = {**decision.fields, **recalled_fields}
+            recalled_intents = sort_intents_deduction_first(split_intents(case_hit.resolved_intent))
+            recalled_actions: list[PlannedAction] = []
+            merged_fields: dict[str, Any] = dict(decision.fields)
+            all_missing: list[str] = []
+
+            for sub_intent in recalled_intents:
+                sub_extracted = extract_dynamic_fields_for_intent(sub_intent, msg.text)
+                sub_fields = {**decision.fields, **sub_extracted}
+                merged_fields.update(sub_extracted)
+                sub_missing: list[str] = []
+                flow_cfg = next(
+                    (f for f in self.settings.action_flows if f.enabled and f.name == sub_intent),
+                    None,
+                )
+                if flow_cfg is not None:
+                    for rf in flow_cfg.required_fields:
+                        if not sub_fields.get(rf.name):
+                            lbl = rf.label or rf.name
+                            sub_missing.append(lbl)
+                            if lbl not in all_missing:
+                                all_missing.append(lbl)
+                recalled_actions.append(
+                    PlannedAction(
+                        intent=sub_intent,
+                        fields=sub_fields,
+                        missing_fields=sub_missing,
+                    )
+                )
+
             merged_fields["_memory_hit"] = case_hit.model_dump()
-            # Recompute missing required fields based on target action flow
-            missing_req: list[str] = []
-            flow_cfg = next(
-                (f for f in self.settings.action_flows if f.enabled and f.name == case_hit.resolved_intent),
-                None,
-            )
-            if flow_cfg is not None:
-                for rf in flow_cfg.required_fields:
-                    if not merged_fields.get(rf.name):
-                        missing_req.append(rf.label or rf.name)
+            joined_intent = "+".join(recalled_intents)
             decision = BrainDecision(
                 message_category=MessageCategory.ACTIONABLE,
-                intent=case_hit.resolved_intent,
+                intent=joined_intent,
                 confidence=max(0.88, case_hit.score),
                 fields=merged_fields,
-                missing_fields=missing_req,
+                actions=recalled_actions,
+                missing_fields=all_missing,
                 need_human=False,
-                reason=f"命中人工相似案例记忆（{case_hit.matched_by}）→ 意图 {case_hit.resolved_intent}",
+                reason=f"命中人工相似案例记忆（{case_hit.matched_by}）→ 意图 {joined_intent}",
             )
             provider_used = "memory"
 
@@ -290,6 +333,26 @@ class BusinessBrain:
                 text=msg.text,
                 llm_store_keyword=llm_kw_hint,
             )
+            # Zero-touch runtime auto-bind: if this whitelisted group has no bound chain yet,
+            # auto-discover its stores from `data/yinxing_stores_cache.json` (<5ms) + fast cookie online probe (~0.3s)
+            # and immediately re-resolve!
+            if (
+                clues.catalog_match is None
+                and not clues.explicit_mch_id
+                and self.settings.store_catalog.auto_bind_new_groups
+                and not (msg.msg_hash or "").startswith("sim_")
+            ):
+                try:
+                    new_chain = auto_bind_group_from_cache(self.settings, msg.session_name)
+                    if new_chain is not None:
+                        clues = self.store_resolver.resolve_clues(
+                            session_name=msg.session_name,
+                            sender_name=msg.sender_name,
+                            text=msg.text,
+                            llm_store_keyword=llm_kw_hint,
+                        )
+                except Exception as exc:
+                    logger.debug("auto_bind_group_from_cache skipped: %s", exc)
             if clues.memory_hit is not None:
                 self._hit_memory(int(clues.memory_hit.get("memory_id") or 0))
                 decision.fields["_memory_hit"] = clues.memory_hit
@@ -371,23 +434,7 @@ class BusinessBrain:
             decision.intent = planned_actions[0].intent
             decision.fields = {**decision.fields, **planned_actions[0].fields}
 
-        # Group-title hard policy guard: '(不补网费)' groups must NEVER auto-execute netfee adjustments!
-        if "不补网费" in (msg.session_name or "") and any(
-            a.intent == "yinxing_netfee_adjust" for a in planned_actions
-        ):
-            decision.message_category = MessageCategory.NEED_HUMAN
-            decision.need_human = True
-            decision.reason = "该群标题明确标注「不补网费」，禁止自动补扣网费，已拦截转人工核实！"
-            return PipelineOutcome(
-                status="need_human",
-                msg_hash=msg.msg_hash,
-                session_name=msg.session_name,
-                decision=decision,
-                provider_used=provider_used,
-                reason=decision.reason,
-            )
-
-        # Single & cross-action business risk check (e.g. 核销所有券 / 网费清空 / 金额核对不一致 / OCR 误判负金额 -> escalate!)
+        # Single & cross-action business risk check (e.g. 核销所有券 / 网费清空 / OCR 误判负金额 -> escalate!)
         risk_err = validate_composite_risk(planned_actions, raw_text=msg.text)
         if risk_err:
             return PipelineOutcome(
@@ -399,14 +446,14 @@ class BusinessBrain:
                 reason=risk_err,
             )
 
-        # Guard against 7B misclassifying a bare 8-digit UID (e.g. '24811030', '@谭伟@张珂28324174')
+        # Guard against 7B misclassifying a bare 8-digit UID (e.g. '24811030', '17号ID28755304', '@谭伟@张珂28324174')
         # as yinxing_netfee_adjust or yinxing_member_info when NO action verb or screenshot is present!
         cleaned_msg_text = strip_at_mentions(msg.text)
         if (
             planned_actions
             and msg.image_bytes is None
             and cleaned_msg_text
-            and re.fullmatch(r"(?:id|ID|会员)?[\d,，、\s]+", cleaned_msg_text)
+            and re.fullmatch(r"(?:(?:\d{1,3}号机?|\d{1,3}座)\s*)?(?:id|ID|会员)?[\d,，、\s]+", cleaned_msg_text)
         ):
             decision.message_category = MessageCategory.NEED_HUMAN
             decision.need_human = True
@@ -503,6 +550,32 @@ class BusinessBrain:
                 reason=decision.reason,
             )
 
+        # Guard against 7B fabricating yinxing_issue_coupon on a truncated sidebar preview
+        # (e.g. '28486338麻烦补发无畏契约五..' -> coupon_name='无畏契约五' with NO voucher/duration/drink keyword)!
+        if (
+            len(planned_actions) == 1
+            and planned_actions[0].intent == "yinxing_issue_coupon"
+            and (msg.text or "").rstrip().endswith(("..", "…"))
+            and not re.search(
+                r"[券卷]|小时|通宵|包夜|夜机|早包|早鸟|早机|包早|包天|饮品|饮料|奶茶|咖啡|水吧|\d+\s*(?:得|送|代|满|抵)\s*\d+",
+                cleaned_msg_text,
+            )
+        ):
+            decision.message_category = MessageCategory.NEED_HUMAN
+            decision.need_human = True
+            decision.reason = (
+                f"左侧会话列表预览已截断消息尾部（疑似游戏奖励或未完整显示的请求：{msg.text[:32]}），"
+                "已拦截防止误按截断片段搜券，转人工确认"
+            )
+            return PipelineOutcome(
+                status="need_human",
+                msg_hash=msg.msg_hash,
+                session_name=msg.session_name,
+                decision=decision,
+                provider_used=provider_used,
+                reason=decision.reason,
+            )
+
         # Guard against 7B hallucinating yinxing_netfee_adjust on unrelated/noise messages
         # (e.g. '5667358007现在就两个收不到', '[图片]\n@A玩吧旋转牛马', '丰盛电竞@银座吧台电话...[图片]')!
         if (
@@ -524,6 +597,70 @@ class BusinessBrain:
                 reason=decision.reason,
             )
 
+        # Deterministic same-sender context fusion (recovers UID / recent-image / prior-request context
+        # when a customer sends two messages 30-180s apart, e.g.:
+        #   Msg 1: '24472574撤销普单8小时包时卷'  ->  Msg 2: '补一张豪华单人包8小时卷' (inherits uid=24472574!)
+        #   Msg 1: '[图片]' + '补一张三包5小时的' ->  Msg 2: '哥帮忙补一下吧' (escalates for image/context instead of guessing netfee!))
+        if planned_actions and msg.context_messages:
+            ctx_uid, ctx_same_msgs, ctx_has_img = self._inspect_same_sender_context(msg)
+            if ctx_uid:
+                backfilled = False
+                new_acts: list[PlannedAction] = []
+                for act in planned_actions:
+                    if act.intent.startswith("yinxing_") and not act.fields.get("uid"):
+                        af = dict(act.fields)
+                        af["uid"] = ctx_uid
+                        af["_uid_from_context"] = True
+                        new_acts.append(
+                            act.model_copy(
+                                update={
+                                    "fields": af,
+                                    "missing_fields": [
+                                        mf for mf in act.missing_fields if "会员" not in mf and "uid" not in mf.lower()
+                                    ],
+                                }
+                            )
+                        )
+                        backfilled = True
+                    else:
+                        new_acts.append(act)
+                if backfilled:
+                    planned_actions = new_acts
+                    decision.actions = planned_actions
+                    if not decision.fields.get("uid"):
+                        decision.fields["uid"] = ctx_uid
+                    decision.fields["_uid_from_context"] = True
+                    decision.missing_fields = [
+                        mf for mf in decision.missing_fields if "会员" not in mf and "uid" not in mf.lower()
+                    ]
+                    if f"上下文补全会员ID {ctx_uid}" not in (decision.reason or ""):
+                        decision.reason = f"{decision.reason}（已结合同发件人上下文补全会员ID {ctx_uid}）".strip()
+
+            # Guard for vague urging follow-ups ('哥帮忙补一下吧', '帮补一下') with NO UID/amount/coupon in current text
+            # when the same sender recently sent an image or specific prior request -> escalate cleanly instead of guessing!
+            cur_stripped = strip_at_mentions(msg.text or "")
+            is_vague_followup = (
+                not re.search(r"(?<!\d)\d{8}(?!\d)", cur_stripped)
+                and not re.search(r"\d+(?:\.\d+)?\s*(?:元|块|网费|小时|张|积分)|通宵|夜机|早包|早鸟|早机|[券卷]", cur_stripped)
+                and bool(re.search(r"(?:帮?忙?补一下|帮?忙?处理|帮?忙?弄一下|帮?忙?改一下|帮?忙?发一下|帮?忙?清一下|催一下)", cur_stripped))
+            )
+            if is_vague_followup and (ctx_has_img or ctx_same_msgs):
+                prior_snippets = " / ".join(m[:28] for m in ctx_same_msgs[-2:])
+                decision.message_category = MessageCategory.NEED_HUMAN
+                decision.need_human = True
+                decision.reason = (
+                    f"检测到上下文催促跟进消息「{cur_stripped[:20]}」，结合同发件人前文"
+                    f"（{prior_snippets or '含未展开图片'}），需核对前文/原图后处理，已转人工避免误追问"
+                )
+                return PipelineOutcome(
+                    status="need_human",
+                    msg_hash=msg.msg_hash,
+                    session_name=msg.session_name,
+                    decision=decision,
+                    provider_used=provider_used,
+                    reason=decision.reason,
+                )
+
         # Compute missing required fields across all planned actions (translated to Chinese labels)
         label_map = {
             "uid": "8位会员ID",
@@ -531,6 +668,7 @@ class BusinessBrain:
             "store_keyword": "门店名称",
             "coupon_name": "优惠券名称",
             "coupon_keyword": "优惠券名称/面额",
+            "deduct_keyword": "抵扣券关键词",
             "target_level": "目标会员等级",
             "points_delta": "增减积分数",
             "target_points": "目标积分值",
@@ -569,6 +707,73 @@ class BusinessBrain:
         aggregated_missing = list(dict.fromkeys(aggregated_missing))
         if aggregated_missing:
             decision.missing_fields = aggregated_missing
+            # Guard 1: customer sent a screenshot/long phone image whose thumbnail in WeCom chat pane is too tiny
+            # for Vision to read the 8-digit UID clearly -> NEVER ask customer for UID they already sent!
+            if "8位会员ID" in aggregated_missing and decision.fields.get("_has_unreadable_image"):
+                decision.message_category = MessageCategory.NEED_HUMAN
+                decision.need_human = True
+                decision.reason = (
+                    "客户已发送图片/手机长截图，但聊天窗口缩略图文字过小/模糊无法直接看清8位会员ID，"
+                    "已拦截转人工点开原图确认（不会错误向客户追问会员ID）"
+                )
+                return PipelineOutcome(
+                    status="need_human",
+                    msg_hash=msg.msg_hash,
+                    session_name=msg.session_name,
+                    decision=decision,
+                    provider_used=provider_used,
+                    reason=decision.reason,
+                )
+            # Guard 2: if customer recently sent an image (e.g. member barcode photo) while passive shadow scan
+            # only saw the 1-line sidebar text preview without clicking into the chat, do NOT naively reply
+            # asking the customer for the 8-digit UID they already sent!
+            has_unopened_sidebar_image = (
+                msg.image_bytes is None
+                and "8位会员ID" in aggregated_missing
+                and (
+                    "[图片]" in (msg.text or "")
+                    or any(
+                        "[sidebar_recent_image]" in str(cm.get("text") or "")
+                        for cm in (msg.context_messages or [])
+                    )
+                )
+            )
+            if has_unopened_sidebar_image:
+                decision.message_category = MessageCategory.NEED_HUMAN
+                decision.need_human = True
+                decision.reason = (
+                    "检测到该发送人刚发送过图片（疑似含8位会员ID条码/截图），当前「无打扰被动影子扫屏」未点击进入会话窗口"
+                    "故无法读取原图；点开该群窗口或切换正式自动点进模式后，将由本地视觉模型自动识图读取会员ID"
+                )
+                return PipelineOutcome(
+                    status="need_human",
+                    msg_hash=msg.msg_hash,
+                    session_name=msg.session_name,
+                    decision=decision,
+                    provider_used=provider_used,
+                    reason=decision.reason,
+                )
+            # Guard 3: if passive sidebar preview was cut off mid-command by narrow column width
+            # (e.g. '@A玩吧旋转牛马28702185补'), escalate instead of naively asking customer for truncated fields!
+            has_truncated_sidebar = any(
+                "[sidebar_truncated_preview]" in str(cm.get("text") or "")
+                for cm in (msg.context_messages or [])
+            )
+            if has_truncated_sidebar:
+                decision.message_category = MessageCategory.NEED_HUMAN
+                decision.need_human = True
+                decision.reason = (
+                    "左侧会话列表预览宽度有限已截断消息尾部（未显示完整金额或券名），"
+                    "已拦截转人工避免误向客户追问（点进该群或正式模式点击进入后即可读取全文）"
+                )
+                return PipelineOutcome(
+                    status="need_human",
+                    msg_hash=msg.msg_hash,
+                    session_name=msg.session_name,
+                    decision=decision,
+                    provider_used=provider_used,
+                    reason=decision.reason,
+                )
             reply = self._render_template(
                 "missing_fields",
                 missing_fields_text="、".join(aggregated_missing),
@@ -583,6 +788,25 @@ class BusinessBrain:
                 reason="缺少必填字段，向客户追问补充",
             )
 
+        # Final multi-staff duty check right BEFORE touching Yinxing Web (catches colleagues who replied '好了'
+        # during the 8-14s local LLM inference window!)
+        colleague_hit = self._check_colleague_handled(msg, started_mono)
+        if colleague_hit is not None:
+            c_company = colleague_hit.get("company") or self.settings.store_aliases.colleague_duty.company_name or "重庆玩吧"
+            c_name = colleague_hit.get("colleague") or "同事"
+            c_reply = colleague_hit.get("reply") or "好了"
+            decision.message_category = MessageCategory.IGNORE
+            decision.need_human = False
+            decision.reason = f"值班协同自动中止：归属「{c_company}」同事「{c_name}」已回复「{c_reply}」，无需重复处理"
+            return PipelineOutcome(
+                status="ignored",
+                msg_hash=msg.msg_hash,
+                session_name=msg.session_name,
+                decision=decision,
+                provider_used=provider_used,
+                reason=decision.reason,
+            )
+
         # Execute registered Web action(s): single OR composite sequential pipeline
         if len(planned_actions) >= 2:
             return self._execute_composite_actions(
@@ -591,6 +815,7 @@ class BusinessBrain:
                 planned_actions=planned_actions,
                 available_actions=available_actions,
                 provider_used=provider_used,
+                started_mono=started_mono,
             )
 
         action_result: ActionResult | None = None
@@ -743,6 +968,7 @@ class BusinessBrain:
         planned_actions: list[PlannedAction],
         available_actions: list[dict[str, Any]],
         provider_used: str | None,
+        started_mono: float | None = None,
     ) -> PipelineOutcome:
         """Execute a multi-step composite workflow strictly in order with fail-fast gating."""
         for act in planned_actions:
@@ -759,8 +985,26 @@ class BusinessBrain:
         total = len(planned_actions)
         step_results: list[ActionResult] = []
         all_shadow_sim = True
+        check_since = started_mono if started_mono is not None else time.monotonic()
 
         for idx, act in enumerate(planned_actions, start=1):
+            if idx == 1:
+                c_hit = self._check_colleague_handled(msg, check_since)
+                if c_hit is not None:
+                    c_company = c_hit.get("company") or self.settings.store_aliases.colleague_duty.company_name or "重庆玩吧"
+                    c_name = c_hit.get("colleague") or "同事"
+                    c_reply = c_hit.get("reply") or "好了"
+                    decision.message_category = MessageCategory.IGNORE
+                    decision.need_human = False
+                    decision.reason = f"值班协同自动中止：归属「{c_company}」同事「{c_name}」已回复「{c_reply}」，无需重复处理"
+                    return PipelineOutcome(
+                        status="ignored",
+                        msg_hash=msg.msg_hash,
+                        session_name=msg.session_name,
+                        decision=decision,
+                        provider_used=provider_used,
+                        reason=decision.reason,
+                    )
             res = self._run_single_action(
                 action_name=act.intent,
                 fields=act.fields,
@@ -822,7 +1066,10 @@ class BusinessBrain:
                 "_shadow_simulated": all_shadow_sim,
             },
         )
-        reply = self._render_template("yinxing_composite", summary=combined_summary)
+        reply = (
+            self._pick_quick_phrase("yinxing_composite", decision.fields, combined_result)
+            or self._render_template("yinxing_composite", summary=combined_summary)
+        )
         return PipelineOutcome(
             status="ready_to_reply",
             msg_hash=msg.msg_hash,
@@ -928,8 +1175,96 @@ class BusinessBrain:
         by_mid = {st.mch_id.strip(): st for st in active}
         if picked_mid in by_mid:
             st = by_mid[picked_mid]
+            # Grounding guard: reject hallucinated tiebreaker picks when the store's distinctive branch name/aliases
+            # have ZERO literal or phonetic support in sender_name/text (e.g. 'a电竞娱乐综合体七月' -> '致远网吧-智盈电竞'!).
+            if not self._tiebreaker_pick_is_grounded(st, chain_brand=chain.brand, sender_name=msg.sender_name, text=msg.text):
+                logger.info(
+                    "Rejected ungrounded LLM store tiebreaker pick %s(%s) for sender=%r",
+                    st.name,
+                    st.mch_id,
+                    msg.sender_name,
+                )
+                return None, f"大模型单选「{st.name}」与发件人/正文无字面或读音关联，已拒绝猜店并转人工"
             return st, f"大模型封闭式单选命中 {st.name}({st.mch_id}, conf={conf:.2f})：{reason}"
         return None, f"大模型返回不在清单内的 mch_id={picked_mid}"
+
+    @staticmethod
+    def _tiebreaker_pick_is_grounded(
+        store: CatalogStore,
+        *,
+        chain_brand: str,
+        sender_name: str,
+        text: str,
+    ) -> bool:
+        """Verify an LLM tiebreaker store choice actually shares distinctive branch tokens with sender_name or text."""
+        from difflib import SequenceMatcher
+        from src.brain.store_resolver import extract_short_brand
+
+        hay = re.sub(r"[\s@（）()【】\[\]\-—_·/]+", "", f"{sender_name or ''} {text or ''}").lower()
+        if not hay:
+            return False
+        if store.mch_id and store.mch_id in hay:
+            return True
+
+        brand_tokens = {b.lower() for b in (chain_brand, extract_short_brand(chain_brand)) if b and len(b) >= 2}
+        generic_noise = ("电竞馆", "电竞", "网咖", "网吧", "连锁", "酒店", "分店", "总店", "店", "馆", "吧")
+
+        def _distinctive_stems(label: str) -> list[str]:
+            s = re.sub(r"[\s（）()【】\[\]\-—_·/]+", "", (label or "")).lower()
+            for bt in sorted(brand_tokens, key=len, reverse=True):
+                s = s.replace(bt, "")
+            for gn in generic_noise:
+                s = s.replace(gn, "")
+            out: list[str] = []
+            if len(s) >= 2:
+                out.append(s)
+            for seg in re.findall(r"[\u4e00-\u9fff]{2,}|[a-z0-9]{2,}", s):
+                if seg not in out:
+                    out.append(seg)
+            return out
+
+        stems: list[str] = _distinctive_stems(store.name)
+        for al in store.aliases or []:
+            stems.extend(_distinctive_stems(al))
+        if not stems:
+            return False
+
+        for stem in stems:
+            if stem in hay:
+                return True
+            # Check 2-char bigram overlap (e.g. '华强广场' vs '华强店')
+            if len(stem) >= 2:
+                for i in range(len(stem) - 1):
+                    bg = stem[i : i + 2]
+                    if bg in hay:
+                        return True
+        # Also allow phonetic match (e.g. '吉羊店' vs '吉祥店') via pypinyin if available
+        try:
+            from pypinyin import lazy_pinyin  # type: ignore
+
+            hay_cn = "".join(re.findall(r"[\u4e00-\u9fff]+", f"{sender_name or ''} {text or ''}"))
+            if hay_cn:
+                hay_py = "".join(lazy_pinyin(hay_cn))
+                for stem in stems:
+                    stem_cn = "".join(re.findall(r"[\u4e00-\u9fff]+", stem))
+                    if len(stem_cn) >= 2:
+                        s_py = "".join(lazy_pinyin(stem_cn))
+                        if s_py and s_py in hay_py:
+                            return True
+                        # Sliding window phonetic ratio for 1-char homophone typos ('jiyang' vs 'jixiang' = 0.769)
+                        wlen = len(stem_cn)
+                        for j in range(max(0, len(hay_cn) - wlen + 1)):
+                            win_cn = hay_cn[j : j + wlen]
+                            win_py = "".join(lazy_pinyin(win_cn))
+                            if win_py and SequenceMatcher(None, s_py, win_py).ratio() >= 0.72:
+                                return True
+                            # Also allow 1 shared char + high visual/phonetic proximity on 2-char branch stems ('吉羊' vs '吉祥')
+                            if wlen == 2 and (win_cn[0] == stem_cn[0] or win_cn[1] == stem_cn[1]):
+                                if SequenceMatcher(None, s_py, win_py).ratio() >= 0.60:
+                                    return True
+        except Exception:
+            pass
+        return False
 
     @staticmethod
     def _mask_message(msg: IncomingMessage, masker: PIIMasker) -> IncomingMessage:
@@ -951,7 +1286,93 @@ class BusinessBrain:
         except KeyError:
             return str(kwargs.get("summary") or tpl)
 
+    def _pick_quick_phrase(
+        self,
+        intent: str,
+        fields: dict[str, Any],
+        result: ActionResult,
+    ) -> str | None:
+        """Pick and render an operator-editable post-action quick phrase matching the executed intent."""
+        if not self.settings.reply_global.use_quick_phrases:
+            return None
+        groups = [g for g in (self.settings.quick_phrases or []) if g.enabled and g.phrases]
+        if not groups:
+            return None
+
+        cond = "any"
+        if intent == "yinxing_netfee_adjust":
+            m_val = str(fields.get("money") or result.data.get("money") or "").strip()
+            cond = "negative" if m_val.startswith("-") else "positive"
+
+        flow_cfg = next((f for f in self.settings.action_flows if f.enabled and f.name == intent), None)
+        is_read_lookup = intent in ("yinxing_member_info", "echo_lookup") or (
+            flow_cfg is not None and flow_cfg.risk_level == "read"
+        )
+        chosen_group = (
+            next((g for g in groups if g.intent == intent and g.condition == cond), None)
+            or next((g for g in groups if g.intent == intent and g.condition == "any"), None)
+            or next((g for g in groups if g.intent == intent), None)
+            or (None if is_read_lookup else next((g for g in groups if g.intent == "default"), None))
+        )
+        if chosen_group is None:
+            return None
+
+        clean_phrases = [p.strip() for p in chosen_group.phrases if p and p.strip()]
+        if not clean_phrases:
+            return None
+
+        strategy = self.settings.reply_global.quick_phrase_strategy
+        if strategy == "random":
+            raw_phrase = random.choice(clean_phrases)
+        elif strategy == "rotate":
+            cur = self._quick_phrase_cursors.get(chosen_group.id, 0)
+            raw_phrase = clean_phrases[cur % len(clean_phrases)]
+            self._quick_phrase_cursors[chosen_group.id] = cur + 1
+        else:
+            raw_phrase = clean_phrases[0]
+
+        merged: dict[str, Any] = {**(fields or {}), **(result.data or {})}
+        money_s = str(merged.get("money") or "").strip()
+        abs_money_s = money_s.lstrip("+-")
+        store_name = str(
+            merged.get("matched_store_name")
+            or merged.get("store_name")
+            or merged.get("store_keyword")
+            or ""
+        ).strip()
+        fmt_vars: dict[str, Any] = {
+            **merged,
+            "summary": result.summary or "",
+            "uid": str(merged.get("uid") or "").strip(),
+            "money": money_s,
+            "abs_money": abs_money_s,
+            "coupon_name": str(merged.get("coupon_name") or "").strip(),
+            "coupon_keyword": str(merged.get("coupon_keyword") or "").strip(),
+            "target_level": str(merged.get("target_level") or "").strip(),
+            "store_name": store_name,
+            "store_keyword": str(merged.get("store_keyword") or store_name).strip(),
+            "quantity": str(merged.get("quantity") or "1").strip(),
+            "op_result": str(merged.get("op_result") or "").strip(),
+        }
+
+        class _SafeDict(dict):
+            def __missing__(self, key: str) -> str:
+                return ""
+
+        try:
+            rendered = raw_phrase.format_map(_SafeDict(fmt_vars)).strip()
+            # Clean empty brackets if an optional placeholder was blank (e.g. '「」' or '（）')
+            rendered = re.sub(r"[「（(]\s*[」）)]", "", rendered).strip()
+            return rendered or raw_phrase
+        except Exception:
+            return raw_phrase
+
     def _render_action_reply(self, decision: BrainDecision, result: ActionResult) -> str:
+        # 0) Prefer operator-editable quick reply phrases when enabled (e.g. '好了' / '{uid} 补好了（+{money}元）')
+        quick = self._pick_quick_phrase(decision.intent or "", decision.fields, result)
+        if quick:
+            return quick
+
         # Check visual reply rules first (allows per-intent template or LLM guidance)
         matched_rule = next(
             (r for r in self.settings.reply_rules if r.enabled and r.intent == decision.intent),
@@ -993,3 +1414,72 @@ class BusinessBrain:
             )
         )
         return resp.raw_text.strip()
+
+    def _inspect_same_sender_context(self, msg: IncomingMessage) -> tuple[str, list[str], bool]:
+        """Inspect recent same-group context (newest -> oldest) for same-sender UID & image/request clues.
+
+        Stops scanning further back once an internal duty colleague replied a completion phrase ('好了'),
+        so we never inherit an old member ID from an already-closed ticket.
+        Returns ``(inherited_uid, same_sender_prior_texts, has_recent_image)``.
+        """
+        from src.brain.colleague_duty import is_colleague_done_reply, is_company_colleague
+
+        def _norm_s(sn: str) -> str:
+            s = re.sub(r"\s*@(?:微信|企业微信|企微).*$", "", sn or "")
+            return re.sub(r"[\s()（）【】\[\]\-—_·]+", "", s).lower()
+
+        cur_s = _norm_s(msg.sender_name)
+        cur_txt = (msg.text or "").strip()
+        if not cur_s or cur_s == "群成员":
+            return "", [], False
+
+        duty_cfg = self.settings.store_aliases.colleague_duty
+        ignore_pats = list(self.settings.store_aliases.ignore_sender_patterns or [])
+        discovered = (
+            self.discovered_colleagues_getter()
+            if callable(self.discovered_colleagues_getter)
+            else None
+        )
+
+        same_texts_rev: list[str] = []
+        found_uids: list[str] = []
+        has_img = False
+
+        for cm in reversed(msg.context_messages or []):
+            cm_sender = str(cm.get("sender") or "").strip()
+            cm_text = str(cm.get("text") or "").strip()
+            if not cm_text:
+                continue
+            if cm_sender == "__system_hint__":
+                if "[sidebar_recent_image]" in cm_text:
+                    has_img = True
+                continue
+            # Stop at colleague completion boundary so completed tickets don't bleed into new ones
+            if (
+                duty_cfg.enabled
+                and is_company_colleague(
+                    cm_sender,
+                    duty_cfg,
+                    discovered_names=discovered,
+                    ignore_sender_patterns=ignore_pats,
+                )
+                and is_colleague_done_reply(cm_text, duty_cfg)
+            ):
+                break
+            if _norm_s(cm_sender) != cur_s:
+                continue
+            if cm_text == cur_txt:
+                continue
+            if cm.get("carrier_type") == "image" or "[图片]" in cm_text:
+                has_img = True
+            clean_cm = strip_at_mentions(cm_text).strip()
+            if clean_cm and clean_cm not in ("啊", "嗯", "哦", "好的", "谢谢"):
+                same_texts_rev.append(clean_cm)
+            for u in re.findall(r"(?<!\d)(\d{8})(?!\d)", cm_text):
+                if u not in found_uids:
+                    found_uids.append(u)
+
+        same_texts_rev.reverse()
+        # Inherit the most recent UID from the same sender (only when unambiguous — 1 distinct UID)
+        inherited_uid = found_uids[0] if len(found_uids) == 1 else ""
+        return inherited_uid, same_texts_rev, has_img

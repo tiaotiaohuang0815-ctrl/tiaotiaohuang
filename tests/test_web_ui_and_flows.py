@@ -236,3 +236,75 @@ def test_web_ui_endpoints_roundtrip_and_simulator(tmp_path: Path) -> None:
     hq_id = logs["human_queue"][0]["id"]
     assert client.post(f"/api/human-queue/{hq_id}/resolve").status_code == 200
     assert len(client.get("/api/logs").json()["human_queue"]) == 0
+
+    # Verify visual shadow-feed API returns structured traces & browser simulation steps
+    assert "trace" in r_sim_netfee.json()
+    sim_trace = r_sim_netfee.json()["trace"]
+    assert sim_trace["outcome_kind"] == "shadow_executed"
+    assert len(sim_trace["workflow_steps"]) == 1
+    assert len(sim_trace["workflow_steps"][0]["browser_steps"]) >= 4
+    assert any(st["is_final_submit"] for st in sim_trace["workflow_steps"][0]["browser_steps"])
+
+    r_sim_combo = client.post(
+        "/api/simulate",
+        json={
+            "session_name": "【VIP】【深圳BE电竞】售后群",
+            "session_type": "group",
+            "sender_name": "BE电竞（南岭汇佳店）客服 @微信",
+            "carrier_type": "auto",
+            "text": "26001386核销四张50卷补200",
+            "mode": "offline_rule_test",
+            "save_to_db": True,
+        },
+    )
+    assert r_sim_combo.status_code == 200
+    combo_trace = r_sim_combo.json()["trace"]
+    assert combo_trace["is_composite"] is True
+    assert len(combo_trace["workflow_steps"]) == 2
+    assert combo_trace["workflow_steps"][0]["intent"] == "yinxing_cancel_coupon"
+    assert combo_trace["workflow_steps"][1]["intent"] == "yinxing_netfee_adjust"
+    assert combo_trace["store"]["status"] == "matched"
+
+    feed = client.get("/api/shadow-feed?status=actionable&limit=20").json()
+    assert feed["counts"]["shadow_ready"] >= 2
+    assert feed["counts"]["composite"] >= 1
+    assert len(feed["traces"]) >= 3
+
+    combo_feed = client.get("/api/shadow-feed?status=shadow_ready&composite_only=true").json()
+    assert len(combo_feed["traces"]) == 1
+    assert combo_feed["traces"][0]["is_composite"] is True
+    assert len(combo_feed["traces"][0]["workflow_steps"]) == 2
+    assert len(combo_feed["traces"][0]["workflow_steps"][0]["browser_steps"]) >= 4
+
+    search_feed = client.get("/api/shadow-feed?status=actionable&q=26001386").json()
+    assert len(search_feed["traces"]) == 1
+    assert "26001386" in search_feed["traces"][0]["content_preview"]
+
+    # Verify need_human traces carry inline human_queue metadata + available_intents and support only_unresolved filter
+    r_sim_esc2 = client.post(
+        "/api/simulate",
+        json={
+            "session_name": "【VIP】【深圳BE电竞】售后群",
+            "session_type": "group",
+            "sender_name": "神秘店员",
+            "text": "28535195补20停车费",
+            "mode": "offline_rule_test",
+            "save_to_db": True,
+        },
+    )
+    assert r_sim_esc2.json()["outcome"]["status"] == "need_human"
+    nh_feed = client.get("/api/shadow-feed?status=need_human&only_unresolved=true").json()
+    assert len(nh_feed["available_intents"]) >= 1
+    assert len(nh_feed["traces"]) == 1
+    hq_meta = nh_feed["traces"][0]["human_queue"]
+    assert hq_meta is not None and hq_meta["resolved"] is False
+    assert len(hq_meta["candidate_stores"]) >= 1
+    # Resolve inline via existing endpoint and confirm only_unresolved hides it while full view shows resolved=True
+    r_res = client.post(
+        f"/api/human-queue/{hq_meta['queue_id']}/resolve",
+        json={"resolution_mode": "just_resolve"},
+    )
+    assert r_res.status_code == 200
+    assert len(client.get("/api/shadow-feed?status=need_human&only_unresolved=true").json()["traces"]) == 0
+    all_nh = client.get("/api/shadow-feed?status=need_human&only_unresolved=false").json()["traces"]
+    assert any(t["human_queue"] and t["human_queue"]["queue_id"] == hq_meta["queue_id"] and t["human_queue"]["resolved"] for t in all_nh)

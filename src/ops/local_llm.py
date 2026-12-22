@@ -3,7 +3,7 @@
 Wraps LM Studio's official `lms` CLI and local OpenAI-compatible HTTP endpoint (`http://127.0.0.1:1234/v1`)
 so the Visual Control Panel can:
   - Inspect server state, downloaded models, and currently loaded VRAM models
-  - Start the local server & load Qwen2.5-VL-7B onto Vulkan GPU (`--gpu max --context-length 4096`)
+  - Start the local server & load Qwen2.5-VL-7B onto Vulkan GPU (`--gpu max --context-length 6144`)
   - Eject all models from VRAM in 1 second (`lms unload --all`)
   - Stop the local server completely (`lms unload --all` + `lms server stop`)
   - Open the LM Studio desktop GUI window directly
@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,8 @@ def _find_gui_executable() -> str:
 class LMStudioController:
     """Manages local LM Studio server & model VRAM lifecycle cleanly on Windows."""
 
+    _STATUS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
     def __init__(
         self,
         base_url: str = "http://127.0.0.1:1234/v1",
@@ -80,7 +83,7 @@ class LMStudioController:
         except Exception as exc:
             return False, f"执行 lms 失败: {exc}"
 
-    def _probe_http_models(self, timeout: float = 1.5) -> tuple[bool, list[str]]:
+    def _probe_http_models(self, timeout: float = 0.45) -> tuple[bool, list[str]]:
         url = f"{self.base_url}/models"
         try:
             with httpx.Client(timeout=timeout, trust_env=False) as client:
@@ -158,7 +161,18 @@ class LMStudioController:
             )
         return True, loaded
 
-    def get_status(self, *, include_downloaded: bool = True) -> dict[str, Any]:
+    def get_status(
+        self,
+        *,
+        include_downloaded: bool = True,
+        use_cache: bool = False,
+        cache_ttl_seconds: float = 8.0,
+    ) -> dict[str, Any]:
+        if use_cache and not include_downloaded:
+            cached = self._STATUS_CACHE.get(self.base_url)
+            if cached and (time.monotonic() - cached[0]) <= cache_ttl_seconds:
+                return dict(cached[1])
+
         server_running, _http_models = self._probe_http_models()
         loaded: list[dict[str, Any]] = []
         if self.lms_path and server_running:
@@ -174,7 +188,7 @@ class LMStudioController:
         if not recommended and downloaded:
             recommended = downloaded[0]["model_key"]
 
-        return {
+        result = {
             "installed": bool(self.lms_path or self.gui_path),
             "lms_path": self.lms_path,
             "gui_path": self.gui_path,
@@ -185,12 +199,17 @@ class LMStudioController:
             "downloaded_models": downloaded,
             "recommended_model": recommended,
         }
+        self._STATUS_CACHE[self.base_url] = (
+            time.monotonic(),
+            {**result, "downloaded_models": [], "recommended_model": ""},
+        )
+        return result
 
     def start_and_load(
         self,
         model_key: str,
         *,
-        context_length: int = 4096,
+        context_length: int = 6144,
         gpu: str = "max",
         ttl_seconds: int = 0,
     ) -> dict[str, Any]:
@@ -213,14 +232,24 @@ class LMStudioController:
             if not running:
                 return {"ok": False, "reason": f"启动 LM Studio 服务失败：{out_srv}"}
 
-        # If this exact model is already loaded, skip reloading
+        # If this exact model is already loaded (single instance) with sufficient context_length, skip reloading;
+        # if duplicate copies exist (e.g. :2) or context is too small, unload all first so VRAM stays clean!
         _ps_ok, already = self.list_loaded_models()
-        if any(m["model_key"].lower() == model_key.lower() or m["identifier"].lower() == model_key.lower() for m in already):
-            return {
-                "ok": True,
-                "message": f"模型 {model_key} 已在显存中就绪",
-                "status": self.get_status(include_downloaded=True),
-            }
+        matched_loaded = [
+            m
+            for m in already
+            if m["model_key"].lower() == model_key.lower() or m["identifier"].lower() == model_key.lower()
+        ]
+        if len(already) == 1 and len(matched_loaded) == 1:
+            cur_ctx = int(matched_loaded[0].get("context_length") or 0)
+            if cur_ctx == 0 or cur_ctx >= int(context_length):
+                return {
+                    "ok": True,
+                    "message": f"模型 {model_key} 已在显存中就绪（ctx={cur_ctx or context_length}）",
+                    "status": self.get_status(include_downloaded=True),
+                }
+        if already:
+            self._run_lms(["unload", "--all"], timeout=25.0)
 
         load_args = [
             "load",
@@ -229,6 +258,8 @@ class LMStudioController:
             str(gpu),
             "--context-length",
             str(context_length),
+            "--parallel",
+            "1",
             "--yes",
         ]
         if ttl_seconds and ttl_seconds > 0:
@@ -238,6 +269,7 @@ class LMStudioController:
         if not ok_load:
             return {"ok": False, "reason": f"加载模型失败：{out_load}"}
 
+        self._STATUS_CACHE.pop(self.base_url, None)
         return {
             "ok": True,
             "message": f"已启动 LM Studio 并加载 {model_key}（GPU={gpu}, 上下文={context_length}）",
@@ -245,6 +277,7 @@ class LMStudioController:
         }
 
     def unload_all(self) -> dict[str, Any]:
+        self._STATUS_CACHE.pop(self.base_url, None)
         if not self.lms_path:
             return {"ok": False, "reason": "未检测到 LM Studio CLI"}
         ok, out = self._run_lms(["unload", "--all"], timeout=25.0)
@@ -257,6 +290,7 @@ class LMStudioController:
         }
 
     def stop_server(self) -> dict[str, Any]:
+        self._STATUS_CACHE.pop(self.base_url, None)
         if not self.lms_path:
             return {"ok": False, "reason": "未检测到 LM Studio CLI"}
         # Eject models from VRAM first, then shut down server and background daemon (0 VRAM / 0 RAM)

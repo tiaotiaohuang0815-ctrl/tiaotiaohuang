@@ -62,10 +62,24 @@ whitelist:
     - 【VIP】银杏PLUS【莱森电竞】售后群
     - 【VIP】矩阵Plus【火树电竞二店】售后群
     - 【VIP】银杏PLUS【登陆电竞】售后群
+    - 【VIP】西安【G-Park电竞公园】售后群
+    - 【VIP】矩阵Plus【青岛绿洲电竞】售后群
+    - 【VIP】【南宁熊猫电竞连锁网咖】售后群
+    - (不补网费)【VIP】【广州桔上电竞】售后群
+    - 【VIP】【西安天岚电竞】售后群
+    - 【VIP】【西安海盗电竞】售后群
+    - 【渠道VIP】深圳技术售后支持
+    - 【VIP】矩阵Plus【梦电竞】售后群
+    - 【VIP】【深圳带你飞电竞】售后群
+    - 【VIP】【矩阵Plus】壹号电竞号虎店售后群
+    - 【VIP】矩阵Plus【凌度电竞】售后群
+    - 【VIP】【广东X电竞】售后群
+    - 【VIP】矩阵Plus猛犸电竞售后群
+    - 【VIP】矩阵Plus【101电竞馆】售后群
     regex:
     - 轻酷电竞
     - 深圳BE电竞
-    - 深圳星美电竞
+    - 深圳星美电[竞竟]
     - 江西怒喵电[竞竟]
     - 绿道电竞
     - 深圳圳天电竞
@@ -120,6 +134,12 @@ whitelist:
     - 大洋电[竞竟]
     - 星重?奥电[竞竟]
     - 天空电[竞竟]
+    - G-?Park|电竞公园
+    - 青岛绿洲|绿洲电竞
+    - 南宁(?:熊猫|能猫)
+    - 广州桔上|桔上电竞
+    - 西安天岚|天岚电竞
+    - 西安海盗|海盗电竞
   profiles: {}
 group_policy:
   require_at_me: false
@@ -269,7 +289,7 @@ llm:
     base_url: https://api.anthropic.com
   - name: local-lmstudio
     protocol: local_reserved
-    enabled: true
+    enabled: false
     model: qwen/qwen2.5-vl-7b
     api_key: lm-studio
     supports_vision: true
@@ -280,8 +300,9 @@ web_actions:
   user_data_dir: browser_profile
   headless: false
   action_timeout_ms: 20000
+  execution_engine: browser_only
   dry_run_writes: true
-  shadow_skip_web_browser: true
+  shadow_skip_web_browser: false
   login_expired_url_keywords:
   - login
   - signin
@@ -292,6 +313,7 @@ sender:
   max_delay_seconds: 4.0
   verify_header_before_send: true
   verify_message_after_send: true
+  quote_original_message: true
 ops:
   max_replies_per_session_per_minute: 3
   max_replies_global_per_hour: 60

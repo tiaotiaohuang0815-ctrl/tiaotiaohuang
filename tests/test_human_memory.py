@@ -335,6 +335,67 @@ def test_similar_intent_reply_and_ignore_memories_with_toggle_and_delete(tmp_pat
     assert client.delete(f"/api/memories/{intent_mem_id}").json()["ok"] is True
 
 
+def test_human_multi_intent_resolution_and_composite_memory_recall(tmp_path: Path) -> None:
+    """Human resolves a multi-intent queue item (e.g. 核销券 + 修改等级) -> stores canonical '+' composite memory and recalls BOTH steps."""
+    from src.storage.db import StateStore
+
+    src_cfg = Path(__file__).resolve().parents[1] / "config"
+    shutil.copytree(src_cfg, tmp_path / "config")
+    app = create_app(project_root=tmp_path)
+    client = TestClient(app)
+
+    store = StateStore(tmp_path / "data" / "autopilot.db")
+    try:
+        qid = store.enqueue_human(
+            msg_hash="multi_intent_case_1",
+            session_name="【VIP】【深圳BE电竞】售后群",
+            reason="消息涉及多个复合动作，待人工确认意图",
+            context={
+                "sender_name": "BE电竞（南岭汇佳店）客服 @微信",
+                "text": "26036075 给安排改成临时会员，同时核销一张50元券",
+            },
+        )
+    finally:
+        store.close()
+
+    # Pass intents in reverse order (level first, cancel second) -> backend auto-orders deduction/cancel first!
+    r_res = client.post(
+        f"/api/human-queue/{qid}/resolve",
+        json={
+            "resolution_mode": "bind_intent",
+            "scope": "group",
+            "intents": ["yinxing_update_level", "yinxing_cancel_coupon"],
+            "note": "复合动作测试：先核销券再改等级",
+        },
+    )
+    assert r_res.status_code == 200
+    body = r_res.json()
+    assert body["memory_count"] == 1
+    assert body["created_memories"][0]["resolved_intent"] == "yinxing_cancel_coupon+yinxing_update_level"
+
+    # Similar new message with different UID & target level -> recalls composite memory with BOTH actions ordered properly
+    r_sim = client.post(
+        "/api/simulate",
+        json={
+            "session_name": "【VIP】【深圳BE电竞】售后群",
+            "session_type": "group",
+            "sender_name": "BE电竞（南岭汇佳店）客服 @微信",
+            "text": "29998888 给安排改成白银会员，同时核销一张50元券",
+            "mode": "offline_rule_test",
+        },
+    )
+    assert r_sim.status_code == 200
+    out = r_sim.json()["outcome"]
+    assert out["status"] == "shadow_ready"
+    assert out["decision"]["intent"] == "yinxing_cancel_coupon+yinxing_update_level"
+    actions = out["decision"]["actions"]
+    assert len(actions) == 2
+    assert actions[0]["intent"] == "yinxing_cancel_coupon"
+    assert actions[1]["intent"] == "yinxing_update_level"
+    assert actions[0]["fields"]["uid"] == "29998888"
+    assert actions[1]["fields"]["target_level"] == "白银会员"
+
+
 class _CapturePromptLLM(BaseLLMProvider):
     def __init__(self) -> None:
         super().__init__(

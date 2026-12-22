@@ -329,6 +329,7 @@ def test_round3_evening_peak_ocr_sort_no_netfee_group_and_clear_balance_guard(tm
     from src.brain.composite import validate_composite_risk
     from src.listener.ocr import OCRLine
     from src.listener.wecom_uia import WeComListener
+    from src.storage.db import StateStore
 
     # 1) Horizontal OCR cluster must ALWAYS sort left-to-right even if right fragment sits 0.5px higher!
     def _box(x1: float, y1: float, x2: float, y2: float) -> list[list[float]]:
@@ -361,7 +362,7 @@ def test_round3_evening_peak_ocr_sort_no_netfee_group_and_clear_balance_guard(tm
         raw_text="28535195网费清空",
     ) is None
 
-    # 3) '(不补网费）【VIP】【广州桔上电竞】售后群' MUST block auto netfee top-up & escalate!
+    # 3) '(不补网费）【VIP】【广州桔上电竞】售后群' executes normal netfee top-up/deduct per user directive!
     settings = load_settings()
     settings.project_root = tmp_path
     settings.app.shadow_mode = True
@@ -380,7 +381,7 @@ def test_round3_evening_peak_ocr_sort_no_netfee_group_and_clear_balance_guard(tm
         }
     )
     pipe = AutopilotPipeline(settings, llm_router=LLMRouter(settings.llm, providers=[stub_nf]))
-    out_block = pipe.handle_message(
+    out_ok = pipe.handle_message(
         IncomingMessage(
             session_name="(不补网费）【VIP】【广州桔上电竞】售后群",
             session_type=SessionType.GROUP,
@@ -389,8 +390,8 @@ def test_round3_evening_peak_ocr_sort_no_netfee_group_and_clear_balance_guard(tm
             text="26025620补20网费",
         )
     )
-    assert out_block.status == "need_human"
-    assert "不补网费" in (out_block.reason or "")
+    assert out_ok.status == "shadow_ready"
+    assert out_ok.decision is not None and out_ok.decision.intent == "yinxing_netfee_adjust"
 
     # 4) Bot broadcast text without colon still ignored in 0ms by prefilter!
     out_bot = pipe.handle_message(
@@ -1181,3 +1182,601 @@ def test_round5_live_shadow_audit_fixes(tmp_path: Path) -> None:
         raw_text="99.代600的",
     )
     assert risk_707 is not None and "99.代600" in risk_707
+
+
+def test_round8_error_prone_message_hardening(tmp_path: Path) -> None:
+    """Regression suite covering 8 error-prone message archetypes mined from live rows #761..#1080."""
+    from src.brain.composite import strip_at_mentions, validate_composite_risk
+    from src.listener.wecom_uia import normalize_ocr_sender_name, normalize_ocr_session_name
+
+    # 1) #821: '26009791补29.8上机使用优惠卷扣网费了' -> netfee 29.8 (NOT issue_coupon '29.8上机使用优惠券'!)
+    acts_821 = extract_composite_actions("26009791补29.8上机使用优惠卷扣网费了")
+    assert [a.intent for a in acts_821] == ["yinxing_netfee_adjust"]
+    assert acts_821[0].fields["uid"] == "26009791" and acts_821[0].fields["money"] == "29.8"
+    rescued_821 = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_issue_coupon", fields={"uid": "26009791", "coupon_name": "29.8优惠券"})],
+        "26009791补29.8上机使用优惠卷扣网费了",
+    )
+    assert [a.intent for a in rescued_821] == ["yinxing_netfee_adjust"] and rescued_821[0].fields["money"] == "29.8"
+
+    # 2) #1076: '顾客包宿券自己忘记点使用了一点上机补两个小时网费59.6' -> netfee 59.6 (NOT issue_coupon '2小时券'!)
+    txt_1076 = "顾客包宿券自己忘记点使用了一点上机补两个小时网费59.6"
+    acts_1076 = extract_composite_actions(txt_1076)
+    assert [a.intent for a in acts_1076] == ["yinxing_netfee_adjust"]
+    assert acts_1076[0].fields["money"] == "59.6"
+    rescued_1076 = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_issue_coupon", fields={"coupon_name": "2小时券"})],
+        txt_1076,
+    )
+    assert [a.intent for a in rescued_1076] == ["yinxing_netfee_adjust"] and rescued_1076[0].fields["money"] == "59.6"
+
+    # 3) #1078: '再给补一张7折餐食券' -> coupon_name='7折餐食券' (NOT '补一张7折餐食券'!)
+    acts_1078 = extract_composite_actions("再给补一张7折餐食券")
+    assert [a.intent for a in acts_1078] == ["yinxing_issue_coupon"]
+    assert acts_1078[0].fields["coupon_name"] == "7折餐食券" and acts_1078[0].fields["quantity"] == "1"
+
+    # 4) #792/#796: Suffix-only coupon clear without '把' ('这个会员码的包夜卷清除一下') -> cancel_coupon('包夜券')
+    acts_792 = extract_composite_actions("这个会员码的包夜卷清除一下")
+    assert [a.intent for a in acts_792] == ["yinxing_cancel_coupon"]
+    assert acts_792[0].fields["coupon_keyword"] == "包夜券"
+
+    # 5) #829: '25083605补30停车费2次' -> ambiguous single vs total multiplier -> risk blocked!
+    risk_829 = validate_composite_risk(
+        [PlannedAction(intent="yinxing_netfee_adjust", fields={"uid": "25083605", "money": "30"})],
+        raw_text="25083605补30停车费2次",
+    )
+    assert risk_829 is not None and "多次" in risk_829
+
+    # 6) #784/#786/#825: WeCom raw OpenIM ID '@25984982247364827@openim' stripped & ignored in 0ms!
+    assert strip_at_mentions("@25984982247364827@openim.") == ""
+
+    # 7) #999/#1000/#1072 refund questions + #795 trivial phrases + #1074 seat+bare-UID guard
+    settings = load_settings()
+    settings.project_root = tmp_path
+    settings.app.shadow_mode = True
+    settings.web_actions.shadow_skip_web_browser = True
+    settings.app.db_path = "round8.db"
+    settings.ops.alert_webhook_url = ""
+
+    def _run(txt: str, stub_payload: dict[str, Any] | None = None) -> Any:
+        pipe = AutopilotPipeline(
+            settings,
+            llm_router=LLMRouter(settings.llm, providers=[_StubLLM(stub_payload or {})]),
+        )
+        try:
+            return pipe.handle_message(
+                IncomingMessage(
+                    session_name="【VIP】【临沂未来电子竞技】售后群",
+                    session_type=SessionType.GROUP,
+                    sender_name="河东吾悦甜甜",
+                    carrier_type=CarrierType.TEXT,
+                    text=txt,
+                )
+            )
+        finally:
+            pipe.store.close()
+
+    for refund_txt in (
+        "这个哥刚才充的29网费，但是已经扣费了还能退吗",
+        "扣了四块，我补四块能退吗",
+        "2719542\n[图片]\n这个退一下",
+    ):
+        o = _run(refund_txt)
+        assert o.status == "need_human" and o.provider_used == "prefilter"
+
+    for ign_txt in (
+        "[图片]\n@25984982247364827@openim",
+        "@25984982247364827@openim.",
+        "谢了",
+        "好呢谢谢",
+        "对的",
+        "有啊",
+    ):
+        o = _run(ign_txt)
+        assert o.status == "ignored" and o.provider_used == "prefilter"
+
+    out_1074 = _run(
+        "17号ID28755304",
+        {
+            "message_category": "actionable",
+            "intent": "yinxing_netfee_adjust",
+            "confidence": 0.9,
+            "fields": {"uid": "28755304"},
+            "missing_fields": ["网费金额"],
+            "need_human": False,
+            "reason": "裸ID",
+        },
+    )
+    assert out_1074.status == "need_human" and "仅发送了会员ID" in (out_1074.reason or "")
+
+    # 8) OCR session & sender repairs
+    assert normalize_ocr_session_name("【VIP】【银否Plus】双子电竞") == "【VIP】【银杏Plus】双子星电竞"
+    assert normalize_ocr_session_name("【VIP】【银否PIus】双子星电竞") == "【VIP】【银杏Plus】双子星电竞"
+    assert normalize_ocr_session_name("【VIP】【西安酷娱电】售后群") == "【VIP】【西安酷娱电竞】售后群"
+    assert normalize_ocr_session_name("【VIP】【新疆蓝签电竞】售后群") == "【VIP】【新疆蓝淼电竞】售后群"
+    assert normalize_ocr_sender_name("蜜桌电竞（体育场店）") == "蜜菓电竞（体育场店）"
+    assert normalize_ocr_sender_name("博奔电竞") == "博奕电竞"
+
+
+def test_member_barcode_image_merge_vision_attachment_and_sidebar_image_guard(tmp_path: Path) -> None:
+    """Real case (#1262/#1270):
+    1) Same sender sends barcode image ('26475288') + text ('补一张全场5个小时的券.') in open chat pane ->
+       consecutive same-sender bubbles merge so '26475288' is kept in latest_text (and boilerplate dropped).
+    2) If barcode/photo is too blurry for RapidOCR (no 8-digit UID in OCR text), chat-pane image_bytes is STILL
+       attached even when carrier=='text' so the vision model (Qwen2.5-VL-7B) reads the 8-digit UID directly!
+    3) In passive zero-click sidebar mode, if same sender sent '[图片]' just before '补一张全场5个小时的券'
+       (image_bytes is None), router must NOT naively ask customer for '8位会员ID'; it flags clearly instead.
+    4) OCR jitter ('5人小时' -> '5个小时') & UID-less 1-char jitter dedup suppress triple duplicate cards.
+    """
+    from src.listener.ocr import OCRLine
+    from src.listener.wecom_uia import WeComListener
+    from src.storage.db import StateStore
+
+    settings = load_settings()
+    settings.project_root = tmp_path
+    settings.app.shadow_mode = True
+    settings.web_actions.shadow_skip_web_browser = True
+    settings.app.db_path = "vision_uid.db"
+    settings.ops.alert_webhook_url = ""
+
+    store = StateStore(tmp_path / "vision_uid.db")
+    try:
+        listener = WeComListener(settings, store)
+
+        def _ln(text: str, lx: float, cx: float, cy: float) -> OCRLine:
+            rx = max(lx + 10.0, cx + (cx - lx))
+            return OCRLine(
+                text=text,
+                score=0.99,
+                box=[[lx, cy - 8.0], [rx, cy - 8.0], [rx, cy + 8.0], [lx, cy + 8.0]],
+            )
+
+        # Case 1: Same sender barcode OCR + text bubble in right chat pane -> merged into one IncomingMessage!
+        ocr_lines = [
+            _ln("TM玩吧-赵淇", 19.0, 56.0, 135.0),
+            _ln("余额不足下的机", 29.0, 75.0, 166.0),
+            _ln("星时空电竞-糖糖@微信", 20.0, 85.0, 206.0),
+            _ln("26475288", 112.0, 139.0, 281.0),
+            _ln("请出示会员码给服务员", 87.0, 140.0, 305.0),
+            _ln("星时空电竞-糖糖@微信", 20.0, 85.0, 377.0),
+            _ln("补一张全场5人小时的券", 28.0, 99.0, 407.0),
+        ]
+        msg1 = listener.build_message_from_ocr_lines(
+            ocr_lines,
+            area_width=500.0,
+            session_name="【VIP】【新疆常青电竞】旺旺吧售后群",
+            session_type=SessionType.GROUP,
+            image_bytes=b"fake_png_bytes",
+        )
+        assert msg1 is not None
+        assert "26475288" in msg1.text
+        assert "全场5个小时的券" in msg1.text
+        assert "请出示会员码" not in msg1.text
+
+        # Case 2: Blurry photo where RapidOCR didn't catch the 8 digits -> image_bytes MUST still be attached!
+        blurry_lines = [
+            _ln("星时空电竞-糖糖@微信", 20.0, 85.0, 206.0),
+            _ln("补一张全场5个小时的券", 28.0, 99.0, 407.0),
+        ]
+        msg2 = listener.build_message_from_ocr_lines(
+            blurry_lines,
+            area_width=500.0,
+            session_name="【VIP】【新疆常青电竞】旺旺吧售后群",
+            session_type=SessionType.GROUP,
+            image_bytes=b"real_chat_screenshot_png",
+        )
+        assert msg2 is not None
+        assert msg2.carrier_type == CarrierType.TEXT
+        assert msg2.image_bytes == b"real_chat_screenshot_png"
+
+        # Case 3: Passive sidebar saw '[图片]' then text without UID (image_bytes=None) -> do NOT ask customer for UID!
+        pipe = AutopilotPipeline(
+            settings,
+            store=store,
+            llm_router=LLMRouter(
+                settings.llm,
+                providers=[
+                    _StubLLM(
+                        {
+                            "message_category": "actionable",
+                            "intent": "yinxing_issue_coupon",
+                            "confidence": 0.92,
+                            "fields": {"coupon_name": "全场5小时券"},
+                            "missing_fields": ["8位会员ID"],
+                            "need_human": False,
+                            "reason": "补发全场5小时券，缺会员ID",
+                        }
+                    )
+                ],
+            ),
+        )
+        out_sidebar = pipe.handle_message(
+            IncomingMessage(
+                session_name="【VIP】【新疆常青电竞】旺旺吧售后群",
+                session_type=SessionType.GROUP,
+                sender_name="星时空电竞-糖糖",
+                carrier_type=CarrierType.TEXT,
+                text="补一张全场5个小时的券",
+                image_bytes=None,
+                context_messages=[
+                    {"sender": "星时空电竞-糖糖", "text": "补一张全场5个小时的券"},
+                    {
+                        "sender": "__system_hint__",
+                        "text": "[sidebar_recent_image] 该发送人刚刚发送过图片（无打扰被动扫屏未点进会话，未获取图片画面）",
+                    },
+                ],
+            )
+        )
+        assert out_sidebar.status == "need_human"
+        assert "发送过图片" in (out_sidebar.reason or "")
+        assert not out_sidebar.reply_text
+
+        # Case 4: UID-less 1-char OCR jitter duplicate ('一张全场5人小时的券' after '补一张全场5个小时的券') -> deduped!
+        assert store.has_recent_similar_message(
+            "【VIP】【新疆常青电竞】旺旺吧售后群",
+            "一张全场5个小时的券",
+            window_seconds=300,
+        )
+
+        # Case 5 (#1296): Investigative lookup query ('查一下这个卷核销到谁的账户了') -> 0ms direct need_human (NEVER cancel_coupon!)
+        out_inquiry = pipe.handle_message(
+            IncomingMessage(
+                session_name="【VIP】【新疆智盈电竞】售后群",
+                session_type=SessionType.GROUP,
+                sender_name="飞燃电竞-然然",
+                carrier_type=CarrierType.TEXT,
+                text="查一下这个卷核销到谁的账户了",
+            )
+        )
+        assert out_inquiry.status == "need_human"
+        assert out_inquiry.provider_used == "prefilter"
+        assert "查询" in (out_inquiry.reason or "")
+
+        # Case 6 (tall phone screenshot thumbnail unreadable): Vision sees has_image_bubble=True + uid=null -> escalate, do NOT ask customer for UID!
+        import json as _json
+
+        class _TwoCallVisionStub(BaseLLMProvider):
+            def __init__(self) -> None:
+                super().__init__(
+                    ProviderConfig(
+                        name="stub-vlm",
+                        protocol="openai_compatible",
+                        enabled=True,
+                        model="stub-vl",
+                        api_key="sk-stub",
+                        supports_vision=True,
+                    )
+                )
+
+            def complete(self, request: LLMRequest) -> LLMResponse:
+                if request.image_bytes is not None:
+                    payload = {"uid": None, "has_image_bubble": True, "image_text": "手机小程序长截图"}
+                else:
+                    payload = {
+                        "message_category": "actionable",
+                        "intent": "yinxing_netfee_adjust",
+                        "confidence": 0.92,
+                        "fields": {"money": "97", "remark": "以老带新"},
+                        "missing_fields": ["8位会员ID"],
+                        "need_human": False,
+                        "reason": "以老带新补97网费",
+                    }
+                return LLMResponse(
+                    provider_name=self.config.name,
+                    protocol=self.config.protocol,
+                    model=self.config.model,
+                    raw_text=_json.dumps(payload, ensure_ascii=False),
+                    parsed_json=payload,
+                )
+
+        pipe_vlm = AutopilotPipeline(
+            settings,
+            store=store,
+            llm_router=LLMRouter(settings.llm, providers=[_TwoCallVisionStub()]),
+        )
+        out_thumb = pipe_vlm.handle_message(
+            IncomingMessage(
+                session_name="【VIP】[银杏Plus]双子星电竞",
+                session_type=SessionType.GROUP,
+                sender_name="安",
+                carrier_type=CarrierType.TEXT,
+                text="以老带新补97网费",
+                image_bytes=b"tiny_thumbnail_png",
+            )
+        )
+        assert out_thumb.status == "need_human"
+        assert "缩略图" in (out_thumb.reason or "")
+        assert not out_thumb.reply_text
+    finally:
+        store.close()
+
+
+def test_round9_user_7_screenshots_business_rules() -> None:
+    """Verify all 8 user-confirmed business rules from the 7 live screenshots:
+    1a) 图1上: '26226165 探探糖238@许太仁' -> yinxing_netfee_adjust(uid=26226165, money='238', remark='探探糖')
+    1b) 图1下: '@A玩吧旋转牛马28702185补' -> 0ms ignored as rival robot
+    2)  图2:   issue coupon search expands morning/night/drink with 1-char fallbacks ('早'/'夜'/'饮') + full-list scan
+    3)  图3:   '(不补网费)广州桔上电竞' -> normal netfee top-up (tested in test_round4_live_shadow_audit_fixes)
+    4)  图4:   '4小时大厅包时卷' -> prefers exact 大厅 > 全区域 > generic unrestricted ('4小时上网券'), still rejects 包间
+    5)  图5:   '25864052 核销一张100补20' -> executes cancel 100 x1 + netfee +20 as instructed
+    6)  图6:   '百万撤离奖励没到账，麻烦补一下。' -> default 10 yuan netfee (NEVER 100000/1000000!)
+    7)  图7:   '25970452\\n24810057各核销一张饮料券' -> expands both UIDs cleanly + drink-category synonyms match 饮品/奶茶/水吧
+    """
+    from datetime import date
+    from src.brain.classifier import MessageClassifier
+    from src.brain.composite import (
+        extract_composite_actions,
+        merge_llm_with_deterministic_actions,
+        validate_composite_risk,
+    )
+    from src.brain.coupon_matcher import (
+        ExistingCouponRow,
+        IssueCouponCandidate,
+        build_issue_search_queries,
+        match_existing_coupons_to_cancel,
+        select_issue_coupon_candidate,
+    )
+    from src.brain.models import PlannedAction
+
+    settings = load_settings()
+    clf = MessageClassifier(LLMRouter(settings.llm), settings.llm, settings.group_policy)
+
+    # 1a) 图1上: 26226165 探探糖238@许太仁
+    a1 = extract_composite_actions("26226165探探糖238@许太仁")
+    assert len(a1) == 1 and a1[0].intent == "yinxing_netfee_adjust"
+    assert a1[0].fields.get("uid") == "26226165"
+    assert a1[0].fields.get("money") == "238"
+    assert a1[0].fields.get("remark") == "探探糖"
+
+    # 1b) 图1下: @A玩吧旋转牛马 / @玩吧旋转牛马 -> 0ms IGNORE
+    for bot_txt in ("@A玩吧旋转牛马28702185补", "@玩吧旋转牛马 28702185补20网费"):
+        dec_bot = clf.prefilter(
+            IncomingMessage(
+                session_name="【VIP】【深圳圳天电竞】售后群",
+                session_type=SessionType.GROUP,
+                sender_name="圳天电竞（平湖店）-24h小客服",
+                carrier_type=CarrierType.TEXT,
+                text=bot_txt,
+            )
+        )
+        assert dec_bot is not None and dec_bot.message_category.value == "ignore"
+
+    # 2) 图2: expanded issue search queries include single-char '早'/'夜'/'饮'
+    q_morn = build_issue_search_queries("早机")
+    assert "早场" in q_morn and "早" in q_morn
+    q_night = build_issue_search_queries("夜机")
+    assert "夜场" in q_night and "夜" in q_night
+    q_drink = build_issue_search_queries("饮料券")
+    assert "饮品" in q_drink and "奶茶" in q_drink and "饮" in q_drink
+
+    # 4) 图4: requested 大厅 falls back to 全区域 / generic '4小时上网券', while rejecting conflicting 包间
+    today = date(2026, 12, 21)
+    res_fb = select_issue_coupon_candidate(
+        [
+            IssueCouponCandidate(row_index=0, id="2150778", type="时长券", name="4小时上网券", limit="不限"),
+            IssueCouponCandidate(row_index=1, id="2150779", type="时长券", name="包间4小时上网券", limit="不限"),
+        ],
+        "4小时大厅包时券",
+        today=today,
+    )
+    assert res_fb.status == "matched" and res_fb.selected is not None and res_fb.selected.id == "2150778"
+    res_exact = select_issue_coupon_candidate(
+        [
+            IssueCouponCandidate(row_index=0, id="2150778", type="时长券", name="4小时上网券", limit="不限"),
+            IssueCouponCandidate(row_index=1, id="2150780", type="时长券", name="全区域4小时时长券", limit="不限"),
+            IssueCouponCandidate(row_index=2, id="2150781", type="时长券", name="大厅4小时时长券", limit="不限"),
+        ],
+        "4小时大厅包时券",
+        today=today,
+    )
+    assert res_exact.status == "matched" and res_exact.selected is not None and res_exact.selected.id == "2150781"
+    res_all = select_issue_coupon_candidate(
+        [
+            IssueCouponCandidate(row_index=0, id="2150778", type="时长券", name="4小时上网券", limit="不限"),
+            IssueCouponCandidate(row_index=1, id="2150780", type="时长券", name="全区域4小时时长券", limit="不限"),
+        ],
+        "4小时大厅包时券",
+        today=today,
+    )
+    assert res_all.status == "matched" and res_all.selected is not None and res_all.selected.id == "2150780"
+
+    # 5) 图5: 25864052 核销一张100补20 -> allowed without mismatch block
+    a5 = extract_composite_actions("25864052核销一张100补20")
+    assert [a.intent for a in a5] == ["yinxing_cancel_coupon", "yinxing_netfee_adjust"]
+    assert validate_composite_risk(a5, "25864052核销一张100补20") is None
+
+    # 6) 图6: 百万撤离奖励没到账 -> default 10 yuan netfee (even if 7B hallucinated money='100000'!)
+    a6_det = extract_composite_actions("百万撤离奖励没到账，麻烦补一下。")
+    assert len(a6_det) == 1 and a6_det[0].intent == "yinxing_netfee_adjust"
+    assert a6_det[0].fields.get("money") == "10"
+    assert "百万撤离" in str(a6_det[0].fields.get("remark") or "")
+    a6_rescued = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_netfee_adjust", fields={"money": "100000"})],
+        "百万撤离奖励没到账，麻烦补一下。",
+    )
+    assert a6_rescued[0].fields.get("money") == "10"
+    assert validate_composite_risk(a6_rescued, "百万撤离奖励没到账，麻烦补一下。") is None
+    # Explicit game reward amount (e.g. '28535195出红奖励20') STILL keeps 20!
+    a6_explicit = extract_composite_actions("28535195出红奖励20")
+    assert a6_explicit[0].fields.get("money") == "20"
+
+    # 7) 图7: multi-line bare UID + 各核销一张饮料券 expands to BOTH UIDs + matches 饮品类 coupons (自制饮品券/奶茶券)
+    a7 = extract_composite_actions("25970452\n24810057各核销一张饮料券")
+    assert [(a.intent, a.fields.get("uid"), a.fields.get("coupon_keyword")) for a in a7] == [
+        ("yinxing_cancel_coupon", "25970452", "饮料券"),
+        ("yinxing_cancel_coupon", "24810057", "饮料券"),
+    ]
+    assert validate_composite_risk(a7, "25970452\n24810057各核销一张饮料券") is None
+    cancel_drink = match_existing_coupons_to_cancel(
+        [
+            ExistingCouponRow(cid="c1", name="自制饮品券", face_value="15.00", status="待使用"),
+            ExistingCouponRow(cid="c2", name="20元网费抵扣券", face_value="20.00", status="待使用"),
+        ],
+        "饮料券",
+        1,
+    )
+    assert cancel_drink.status == "matched" and cancel_drink.selected[0].cid == "c1"
+
+    # 8) Round-10 live shadow audit fixes (#1462 quote-reply cancel, #1446 wrong-wechat-bind, #1413 OCR '】后群' & '【VIP ')
+    from src.listener.wecom_uia import normalize_ocr_session_name
+
+    # #1462: WeCom quote-reply cancel MUST NOT re-issue the quoted voucher and MUST NOT use bogus '个券'!
+    q1462_text = "万达店-小琳：\n25864279补一张4小时大厅包时卷（误点下机)\n把这个卷作废掉"
+    a1462 = extract_composite_actions(q1462_text)
+    assert len(a1462) == 1 and a1462[0].intent == "yinxing_cancel_coupon"
+    assert a1462[0].fields.get("uid") == "25864279"
+    assert a1462[0].fields.get("coupon_keyword") == "4小时券"
+    assert a1462[0].fields.get("quantity") == "1"
+    # Even if 7B wrongly proposes issue + cancel('个券'), deterministic merge collapses to the single cancel('4小时券')!
+    m1462 = merge_llm_with_deterministic_actions(
+        [
+            PlannedAction(intent="yinxing_cancel_coupon", fields={"uid": "25864279", "coupon_keyword": "个券", "quantity": "1"}),
+            PlannedAction(intent="yinxing_issue_coupon", fields={"uid": "25864279", "coupon_name": "4小时大厅包时券", "quantity": "1"}),
+        ],
+        q1462_text,
+    )
+    assert len(m1462) == 1 and m1462[0].intent == "yinxing_cancel_coupon"
+    assert m1462[0].fields.get("coupon_keyword") == "4小时券"
+
+    # #1446: Account binding error ('绑定错微信号，余额需要补回') -> 0ms direct need_human
+    dec_1446 = clf.prefilter(
+        IncomingMessage(
+            session_name="【VIP】【新疆常青电竞】旺旺吧售后群",
+            session_type=SessionType.GROUP,
+            sender_name="酷客电竞127",
+            carrier_type=CarrierType.TEXT,
+            text="28995051绑定错微信号，余额需要补回.\n谢谢，麻烦了",
+        )
+    )
+    assert dec_1446 is not None and dec_1446.message_category.value == "need_human"
+
+    # #1413 + live OCR: '】后群$' -> '】售后群', '【VIP 深圳【...' -> '【VIP】深圳【...'
+    assert normalize_ocr_session_name("【西安四季蒲公英】后群") == "【西安四季蒲公英】售后群"
+    assert normalize_ocr_session_name("【VIP 深圳【轻酷电竞】售后群") == "【VIP】深圳【轻酷电竞】售后群"
+    assert normalize_ocr_session_name("【VIP】【新通玖伍电竞】售后群") == "【VIP】【新疆玖伍电竞】售后群"
+
+    # Round-11 live brake audit fixes (#1516, #1517, #1525, #1529, #1530)
+    from src.brain.store_resolver import StoreResolver
+    from src.listener.wecom_uia import normalize_ocr_sender_name
+    from src.storage.db import StateStore
+    import tempfile
+
+    # #1517: Glued 8-digit UID + decimal money ('2614546214.8网费谢谢') + non-numeric LLM money='谢谢' sanitized!
+    a1517 = extract_composite_actions("2614546214.8网费谢谢")
+    assert len(a1517) == 1 and a1517[0].intent == "yinxing_netfee_adjust"
+    assert a1517[0].fields.get("uid") == "26145462"
+    assert a1517[0].fields.get("money") == "14.8"
+    m1517 = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_netfee_adjust", fields={"uid": "2614546214.8", "money": "谢谢"})],
+        "2614546214.8网费谢谢",
+    )
+    assert len(m1517) == 1 and m1517[0].fields.get("uid") == "26145462" and m1517[0].fields.get("money") == "14.8"
+
+    # #1516: '河东音说店QQ' in '【VIP】【临沂未来电子竞技】售后群' MUST match 73067 (河东吾悦广场店), NEVER 59740 (俱乐部)!
+    assert normalize_ocr_sender_name("河东音说店QQ") == "河东吾悦店QQ"
+    resolver = StoreResolver(settings.store_aliases, settings.store_catalog)
+    cl_1516_raw = resolver.resolve_clues(
+        session_name="【VIP】【临沂未来电子竞技】售后群",
+        sender_name="河东音说店QQ",
+        text="[图片]\n补一张大厅5小时卷",
+    )
+    assert cl_1516_raw.explicit_mch_id == "73067"
+    # Unidentified sender in multi-store '临沂未来电子竞技' MUST NOT fall back to 59740 via group title!
+    cl_1516_anon = resolver.resolve_clues(
+        session_name="【VIP】【临沂未来电子竞技】售后群",
+        sender_name="suyyi",
+        text="26001386补20网费",
+    )
+    assert cl_1516_anon.explicit_mch_id == ""
+    assert (cl_1516_anon.catalog_match or {}).get("status") == "ambiguous"
+    # Unknown explicit branch in '临沂未来电子竞技' MUST also return ambiguous, NEVER 59740!
+    cl_1516_unk = resolver.resolve_clues(
+        session_name="【VIP】【临沂未来电子竞技】售后群",
+        sender_name="兰陵新店客服",
+        text="26001386补20网费",
+    )
+    assert cl_1516_unk.explicit_mch_id == ""
+    assert (cl_1516_unk.catalog_match or {}).get("status") == "ambiguous"
+
+    # #1530: Pure OCR chat timestamp ('12/2120:22:43') ignored in 0ms by prefilter
+    dec_ts = clf.prefilter(
+        IncomingMessage(
+            session_name="【VIP】【深圳轻网联盟】售后群",
+            session_type=SessionType.GROUP,
+            sender_name="群成员",
+            carrier_type=CarrierType.TEXT,
+            text="12/2120:22:43",
+        )
+    )
+    assert dec_ts is not None and dec_ts.message_category.value == "ignore"
+
+    # #1520 vs #1529: Sidebar truncated preview prefix dedup ('...五杀奖..' vs '...五..')
+    with tempfile.TemporaryDirectory() as td:
+        st_db = StateStore(Path(td) / "dedup1529.db")
+        try:
+            st_db.record_message(
+                msg_hash="h_1520",
+                session_name="【VIP】【深圳BE电竞】售后群",
+                session_type="group",
+                sender_name="BE电竞（南岭汇佳店）客服",
+                carrier_type="text",
+                content_preview="28486338麻烦补发无畏契约五杀奖..",
+                msg_time="",
+                status="need_human",
+            )
+            assert st_db.has_recent_similar_message(
+                "【VIP】【深圳BE电竞】售后群",
+                "28486338麻烦补发无畏契约五..",
+                window_seconds=300,
+            )
+            # #1525 vs #1527: '新通玖伍电竞' vs '新疆玖伍电竞' normalized to same session
+            st_db.record_message(
+                msg_hash="h_1525",
+                session_name="【VIP】【新通玖伍电竞】售后群",
+                session_type="group",
+                sender_name="哆啦电竞",
+                carrier_type="text",
+                content_preview="我加你微信了通过一下",
+                msg_time="",
+                status="ignored",
+            )
+            assert st_db.has_recent_similar_message(
+                "【VIP】【新疆玖伍电竞】售后群",
+                "我加你微信了通过一下",
+                window_seconds=300,
+            )
+        finally:
+            st_db.close()
+
+    # Round-12 live brake audit fixes (#1557 '清空所有券' without '抵扣', #1558 '把这人账号的余额退了', #1565 '南宁能猫')
+    # #1557: '清空所有券，赠送150网费' MUST be risk-blocked (NEVER silently mapped to yinxing_clear_deduct_coupons!)
+    m1557 = merge_llm_with_deterministic_actions(
+        [PlannedAction(intent="yinxing_clear_deduct_coupons", fields={"uid": "26821989"})],
+        "26821989清空所有券，赠送150网费谢.",
+    )
+    assert any(a.intent == "yinxing_netfee_adjust" and a.fields.get("money") == "150" for a in m1557)
+    r1557 = validate_composite_risk(m1557, "26821989清空所有券，赠送150网费谢.")
+    assert r1557 is not None and ("所有" in r1557 or "抵扣券" in r1557)
+    # Explicit '清零抵扣券' STILL passes risk check cleanly!
+    assert (
+        validate_composite_risk(
+            [PlannedAction(intent="yinxing_clear_deduct_coupons", fields={"uid": "26821989"})],
+            "26821989清零所有抵扣券",
+        )
+        is None
+    )
+
+    # #1558: '麻烦帮我把这人账号的余额退了，1288网费' -> 0ms refund escalation (NEVER +1288 netfee!)
+    dec_1558 = clf.prefilter(
+        IncomingMessage(
+            session_name="【VIP】矩阵Plus【青岛绿洲电竞】售后群",
+            session_type=SessionType.GROUP,
+            sender_name="王六六",
+            carrier_type=CarrierType.TEXT,
+            text="麻烦帮我把这人账号的余额退了，1288网费",
+        )
+    )
+    assert dec_1558 is not None and dec_1558.message_category.value == "need_human"
+
+    # #1565: '南宁能猫' -> '南宁熊猫'
+    assert normalize_ocr_session_name("【VIP】【南宁能猫电竞连锁网咖】售后群") == "【VIP】【南宁熊猫电竞连锁网咖】售后群"

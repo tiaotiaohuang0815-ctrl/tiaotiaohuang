@@ -15,6 +15,53 @@ from src.web_actions.registry import ActionRegistry
 logger = logging.getLogger(__name__)
 
 
+def launch_persistent_chromium(
+    playwright: Any,
+    user_data_dir: str | Path,
+    *,
+    headless: bool = True,
+    no_viewport: bool = False,
+) -> tuple[Any, str]:
+    """Launch persistent Chromium context, preferring bundled Chromium then system Chrome / Edge."""
+    profile_path = Path(user_data_dir).resolve()
+    profile_path.mkdir(parents=True, exist_ok=True)
+
+    attempts: list[tuple[str, dict[str, Any]]] = []
+    try:
+        bundled_exe = getattr(playwright.chromium, "executable_path", "") or ""
+        if bundled_exe and Path(bundled_exe).exists():
+            attempts.append(("Playwright Chromium", {}))
+    except Exception:
+        pass
+    # Fallback to system-installed Chrome / Edge on Windows (zero download, consistent profile engine)
+    attempts.append(("Google Chrome", {"channel": "chrome"}))
+    attempts.append(("Microsoft Edge", {"channel": "msedge"}))
+    if not any(label == "Playwright Chromium" for label, _ in attempts):
+        attempts.append(("Playwright Chromium", {}))
+
+    errors: list[str] = []
+    for label, extra_kwargs in attempts:
+        try:
+            kwargs: dict[str, Any] = {
+                "user_data_dir": str(profile_path),
+                "headless": headless,
+                **extra_kwargs,
+            }
+            if no_viewport:
+                kwargs["no_viewport"] = True
+            ctx = playwright.chromium.launch_persistent_context(**kwargs)
+            logger.info("Launched persistent browser via %s (headless=%s)", label, headless)
+            return ctx, label
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+            logger.debug("Browser launch via %s failed: %s", label, exc)
+
+    raise RuntimeError(
+        "未能启动浏览器（请确认本机已安装 Chrome/Edge，或执行 .\\.venv\\Scripts\\playwright.exe install chromium）："
+        + " | ".join(errors[:2])
+    )
+
+
 @dataclass
 class ActionExecutionContext:
     page: Any
@@ -69,8 +116,9 @@ class PlaywrightExecutor:
         profile_dir.mkdir(parents=True, exist_ok=True)
 
         self._playwright = sync_playwright().start()
-        self._context = self._playwright.chromium.launch_persistent_context(
-            user_data_dir=str(profile_dir),
+        self._context, _ = launch_persistent_chromium(
+            self._playwright,
+            profile_dir,
             headless=self.settings.web_actions.headless,
         )
         self._page = self._context.pages[0] if self._context.pages else self._context.new_page()
@@ -112,6 +160,27 @@ class PlaywrightExecutor:
                 error=f"缺少必填字段: {', '.join(missing)}",
             )
 
+        # Dual-engine routing: try fast direct Yinxing HTTP API first when execution_engine == "api_first".
+        # Only pre-write errors (FallbackToBrowserError) fall back to Playwright browser;
+        # post-write timeouts/errors NEVER auto-retry in browser to guarantee zero double-credits!
+        fallback_reason = ""
+        if self.settings.web_actions.execution_engine == "api_first":
+            from src.web_actions.yinxing_api_client import (
+                SUPPORTED_YINXING_API_ACTIONS,
+                FallbackToBrowserError,
+                YinxingDirectApiClient,
+            )
+
+            if action_name in SUPPORTED_YINXING_API_ACTIONS:
+                api_client = YinxingDirectApiClient(self.settings)
+                is_dry = self.settings.web_actions.dry_run_writes and spec.risk_level == "write"
+                try:
+                    api_res = api_client.execute(action_name, fields, dry_run_writes=is_dry)
+                    return api_res
+                except FallbackToBrowserError as fb_exc:
+                    fallback_reason = str(fb_exc)
+                    logger.info("[API直连→浏览器兜底] action=%s reason=%s", action_name, fallback_reason)
+
         screenshot_dir = self.settings.project_root / self.settings.app.screenshot_dir
         last_error = ""
 
@@ -126,8 +195,13 @@ class PlaywrightExecutor:
             )
             try:
                 result = spec.handler(fields, ctx)
+                if isinstance(result.data, dict):
+                    result.data.setdefault("_engine", "browser_fallback" if fallback_reason else "browser")
+                    if fallback_reason:
+                        result.data.setdefault("_fallback_reason", fallback_reason)
                 if ctx.is_login_expired():
                     shot = ctx.save_screenshot(f"login_expired_{action_name}")
+                    self.close()
                     return ActionResult(
                         success=False,
                         action_name=action_name,
@@ -135,6 +209,15 @@ class PlaywrightExecutor:
                         screenshot_path=shot,
                         error="检测到 Web 工具登录状态已失效，请人工重新登录",
                     )
+                # Release browser_profile lock in dry-run/confirmation mode (or on failure) so the Control Panel's
+                # "确认无误 · 立即真提交" button or login window can immediately reuse browser_profile without lock conflict!
+                if not result.data.get("_shadow_simulated") and (
+                    result.dry_run or not result.success or self.settings.web_actions.dry_run_writes
+                ):
+                    if result.dry_run and not self.settings.web_actions.headless:
+                        import time as _time
+                        _time.sleep(1.5)
+                    self.close()
                 return result
             except Exception as exc:
                 last_error = str(exc)
@@ -146,6 +229,7 @@ class PlaywrightExecutor:
                     exc,
                 )
                 ctx.save_screenshot(f"err_{action_name}_try{attempt}")
+                self.close()
 
         return ActionResult(
             success=False,

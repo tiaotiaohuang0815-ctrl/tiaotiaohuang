@@ -405,3 +405,192 @@ flows:
         save_as: "op_result"
       - type: "screenshot"
         label: "保存清空网费结果截图"
+
+  # =====================================================================
+  # 8. 删除未使用的请客关联（工具页 -> 选店 -> 填会员ID -> 点「删除未使用的请客关联」）
+  # =====================================================================
+  - name: "yinxing_clear_treat"
+    title: "银杏·删除未使用的请客关联"
+    description: "在银杏「工具」页删除指定门店会员未使用的请客关联"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "8位会员ID"
+    optional_fields: []
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 删除未使用的请客关联，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "点击「删除未使用的请客关联」提交"
+        selector: ".classic-main button.btn:text-is(\"删除未使用的请客关联\")"
+        is_final_submit: true
+      - type: "wait_ms"
+        label: "等待请客关联清理结果返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存删除请客关联结果截图"
+
+  # =====================================================================
+  # 9. 会员解绑（工具页 -> 选店 -> 填会员ID -> 点「解绑」并确认弹窗）
+  # =====================================================================
+  - name: "yinxing_unbind_member"
+    title: "银杏·会员解绑"
+    description: "在银杏「工具」页对指定门店会员执行解绑（非美团/抖音绑定清除）"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "8位会员ID"
+    optional_fields: []
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 解绑完成，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "点击「解绑」提交（自动确认弹窗）"
+        selector: ".classic-main button.btn:text-is(\"解绑\")"
+        is_final_submit: true
+        accept_dialog: true
+      - type: "wait_ms"
+        label: "等待会员解绑结果返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存会员解绑结果截图"
+
+  # =====================================================================
+  # 10. 清零抵扣券（工具页 -> 选店 -> 填会员ID -> 点「清零抵扣券」并确认弹窗）
+  # =====================================================================
+  - name: "yinxing_clear_deduct_coupons"
+    title: "银杏·清零抵扣券"
+    description: "在银杏「工具」页一键清零指定门店会员的全部抵扣券"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "8位会员ID"
+    optional_fields: []
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 已清零全部抵扣券，结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "click"
+        label: "点击「清零抵扣券」提交（自动确认弹窗）"
+        selector: ".classic-main button.btn:text-is(\"清零抵扣券\")"
+        is_final_submit: true
+        accept_dialog: true
+      - type: "wait_ms"
+        label: "等待清零抵扣券结果返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存清零抵扣券结果截图"
+
+  # =====================================================================
+  # 11. 选择清除抵扣券（工具页 -> 选店 -> 填会员ID -> 点「选择清除」打开弹窗筛选勾选 -> 点「确认清除选中」）
+  # =====================================================================
+  - name: "yinxing_select_clear_deduct_coupons"
+    title: "银杏·选择清除抵扣券"
+    description: "在银杏「工具」页点「选择清除」弹窗按 deduct_keyword（可选，抵扣券名或面额）勾选指定抵扣券并清除"
+    enabled: true
+    risk_level: "write"
+    requires_browser: true
+    required_fields:
+      - name: "store_keyword"
+        label: "门店名称或商户ID"
+      - name: "uid"
+        label: "8位会员ID"
+    optional_fields:
+      - name: "deduct_keyword"
+        label: "抵扣券名称或面额（留空则展示弹窗全选供确认）"
+    summary_template: "门店【{{matched_store_name}}({{matched_mch_id}})】会员 {{uid}} 选择清除抵扣券（{{matched_deduct_summary}}），结果：{{op_result}}"
+    steps:
+      - type: "goto"
+        label: "打开银杏网页版工具页"
+        url: "{{base_url}}/?page=工具"
+      - type: "wait_selector"
+        label: "等待顶部门店筛选栏加载"
+        selector: "input[data-top=\"mch_id\"]"
+        timeout_ms: 10000
+      - type: "select_yinxing_store"
+        label: "多源智能识别并消歧选中目标门店"
+        value: "{{store_keyword}}"
+      - type: "fill"
+        label: "填入目标会员ID"
+        selector: "input[data-top=\"uid\"]"
+        value: "{{uid}}"
+      - type: "select_yinxing_deduct_coupons"
+        label: "点击「选择清除」读取抵扣券弹窗并按关键词精准勾选"
+        value: "{{deduct_keyword}}"
+        timeout_ms: 12000
+      - type: "click"
+        label: "点击「确认清除选中」提交（自动确认弹窗）"
+        selector: "#ncj-do-clear-sel"
+        is_final_submit: true
+        accept_dialog: true
+      - type: "wait_ms"
+        label: "等待选择清除结果返回"
+        ms: 1500
+      - type: "extract_text"
+        label: "读取右侧信息栏最新结果"
+        selector: ".log-body .log-line"
+        save_as: "op_result"
+      - type: "screenshot"
+        label: "保存选择清除抵扣券结果截图"

@@ -146,7 +146,8 @@ class StateStore:
 
         def _norm_sess(s: str) -> str:
             t = _re.sub(r"\s*(?:外[部都]|外)\s*$", "", (s or "").strip())
-            t = t.replace("电竞竟", "电竞").replace("电竟", "电竞").replace("新霾", "新疆")
+            t = t.replace("电竞竟", "电竞").replace("电竟", "电竞").replace("新霾", "新疆").replace("新缅", "新疆").replace("能猫", "熊猫")
+            t = _re.sub(r"新[通骊霾缅](?=[\u4e00-\u9fffA-Za-z]{2,8}电竞)", "新疆", t)
             t = _re.sub(r"新【?新疆", "新疆", t)
             t = _re.sub(r"售\s+售后群", "售后群", t)
             t = _re.sub(r"[\[\]【】()（）\s]+", "", t)
@@ -169,7 +170,7 @@ class StateStore:
 
         def _norm_txt(s: str) -> str:
             t = _re.sub(r"@[\u4e00-\u9fffA-Za-z0-9_·\-（）()]{1,24}", "", s or "")
-            t = _re.sub(r"[\s,，。；;、()（）\[\]【】!！?？]+", "", t)
+            t = _re.sub(r"[\s,，。；;、()（）\[\]【】!！?？.…]+", "", t)
             return t.lower()
 
         norm_target_sess = _norm_sess(session_name)
@@ -204,21 +205,96 @@ class StateStore:
             # (e.g. '28985883补通宵' vs '28985883补夜机' / '28985883补早鸟' vs '28985883补早机')
             # are NEVER falsely collapsed just because the 8-digit UID dominates SequenceMatcher!
             len_diff = abs(len(new_txt) - len(prev_txt))
-            if new_uids and new_uids == prev_uids and new_nums == prev_nums and len_diff <= 1:
+            if new_uids and new_uids == prev_uids and new_nums == prev_nums:
                 new_body = _re.sub(r"\d{8}", "", new_txt)
                 prev_body = _re.sub(r"\d{8}", "", prev_txt)
-                if new_body == prev_body:
-                    return True
-                if len(new_body) >= 5 and len(prev_body) >= 5:
-                    body_ratio = SequenceMatcher(None, new_body, prev_body).ratio()
-                    if body_ratio >= 0.78:
+                if len_diff <= 1:
+                    if new_body == prev_body:
+                        return True
+                    if len(new_body) >= 5 and len(prev_body) >= 5:
+                        body_ratio = SequenceMatcher(None, new_body, prev_body).ratio()
+                        if body_ratio >= 0.78:
+                            return True
+                # Case 1b: Sidebar truncated preview jitter (e.g. '28486338麻烦补发无畏契约五杀奖..'
+                # vs '28486338麻烦补发无畏契约五..') — exact prefix match on >=5-char body!
+                if (
+                    (text or "").rstrip().endswith((".", "..", "…"))
+                    or prev_raw.rstrip().endswith((".", "..", "…"))
+                ):
+                    short_b, long_b = (new_body, prev_body) if len(new_body) <= len(prev_body) else (prev_body, new_body)
+                    if len(short_b) >= 5 and long_b.startswith(short_b):
                         return True
 
-            # Case 2: Exact same normalized text & numbers within window (even without UIDs)
-            if new_nums == prev_nums and new_txt == prev_txt:
-                return True
+            # Case 2: Same normalized text (or 1-char OCR jitter like '5个小时' vs '5人小时') & same numbers within window
+            if new_nums == prev_nums:
+                if new_txt == prev_txt:
+                    return True
+                if not new_uids and not prev_uids and min(len(new_txt), len(prev_txt)) >= 5:
+                    if SequenceMatcher(None, new_txt, prev_txt).ratio() >= 0.78:
+                        return True
 
         return False
+
+    def get_recent_session_context(
+        self,
+        session_name: str,
+        *,
+        window_seconds: int = 600,
+        limit: int = 8,
+        exclude_msg_hash: str = "",
+    ) -> list[dict[str, str]]:
+        """Return recent messages from the same normalized WeCom group chronologically (oldest -> newest)."""
+        import re as _re
+        from datetime import timedelta
+
+        def _norm_sess(s: str) -> str:
+            t = _re.sub(r"\s*(?:外[部都]|外)\s*$", "", (s or "").strip())
+            t = _re.sub(r"[(（]不补网费[)）]", "", t)
+            t = t.replace("电竞竟", "电竞").replace("电竟", "电竞").replace("新霾", "新疆").replace("新缅", "新疆").replace("能猫", "熊猫")
+            t = _re.sub(r"[\[\]【】()（）\s]+", "", t)
+            t = _re.sub(r"^(?:vip|重要客户)+", "", t, flags=_re.IGNORECASE)
+            return t.lower()
+
+        target = _norm_sess(session_name)
+        if not target:
+            return []
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max(30, int(window_seconds)))).isoformat()
+        rows = self._conn.execute(
+            """
+            SELECT msg_hash, session_name, sender_name, carrier_type, content_preview, status, intent, created_at
+            FROM processed_messages
+            WHERE created_at >= ?
+            ORDER BY rowid DESC
+            LIMIT 120
+            """,
+            (cutoff,),
+        ).fetchall()
+
+        matched: list[dict[str, str]] = []
+        for row in rows:
+            if exclude_msg_hash and str(row["msg_hash"] or "") == exclude_msg_hash:
+                continue
+            if _norm_sess(str(row["session_name"] or "")) != target:
+                continue
+            txt = str(row["content_preview"] or "").strip()
+            if not txt:
+                continue
+            matched.append(
+                {
+                    "sender": str(row["sender_name"] or "群成员"),
+                    "text": txt,
+                    "carrier_type": str(row["carrier_type"] or "text"),
+                    "status": str(row["status"] or ""),
+                    "intent": str(row["intent"] or ""),
+                    "created_at": str(row["created_at"] or ""),
+                }
+            )
+            if len(matched) >= max(1, int(limit)):
+                break
+
+        matched.reverse()
+        return matched
 
     def record_message(
         self,
@@ -367,6 +443,69 @@ class StateStore:
         )
         self._conn.commit()
         return cur.rowcount > 0
+
+    def update_human_item_context(
+        self,
+        item_id: int,
+        *,
+        reason: str,
+        context: dict[str, Any],
+    ) -> bool:
+        """Update an unresolved human_queue item after human-guided re-recognition & brake fill."""
+        cur = self._conn.execute(
+            "UPDATE human_queue SET reason = ?, context_json = ? WHERE id = ?",
+            (
+                reason,
+                json.dumps(context, ensure_ascii=False, default=str),
+                item_id,
+            ),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
+
+    def auto_resolve_recent_human_queue_by_colleague(
+        self,
+        *,
+        session_name: str,
+        colleague_name: str,
+        reply_text: str,
+        company_name: str = "重庆玩吧",
+        window_seconds: int = 600,
+    ) -> int:
+        """Auto-resolve recent unresolved human_queue items in the same group when a duty colleague replies '好了'."""
+        from datetime import timedelta
+        from src.brain.colleague_duty import normalize_duty_session_key
+
+        target_key = normalize_duty_session_key(session_name)
+        if not target_key:
+            return 0
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=max(60, window_seconds))).isoformat()
+        rows = self._conn.execute(
+            "SELECT id, session_name FROM human_queue WHERE resolved = 0 AND created_at >= ? ORDER BY id DESC LIMIT 30",
+            (cutoff,),
+        ).fetchall()
+        now_iso = _utc_now_iso()
+        resolved_cnt = 0
+        res_payload = json.dumps(
+            {
+                "resolution_mode": "colleague_handled",
+                "company_name": company_name,
+                "colleague_name": colleague_name,
+                "colleague_reply": reply_text,
+                "note": f"归属「{company_name}」同事「{colleague_name}」已回复「{reply_text}」，自动归档防重复操作",
+            },
+            ensure_ascii=False,
+        )
+        for r in rows:
+            if normalize_duty_session_key(str(r["session_name"] or "")) == target_key:
+                self._conn.execute(
+                    "UPDATE human_queue SET resolved = 1, resolution_json = ?, resolved_at = ? WHERE id = ?",
+                    (res_payload, now_iso, int(r["id"])),
+                )
+                resolved_cnt += 1
+        if resolved_cnt:
+            self._conn.commit()
+        return resolved_cnt
 
     # ---------------- Learned Memories CRUD ----------------
 
@@ -553,15 +692,224 @@ class StateStore:
     def list_recent_messages(self, limit: int = 50, status: str | None = None) -> list[dict[str, Any]]:
         if status:
             rows = self._conn.execute(
-                "SELECT * FROM processed_messages WHERE status = ? ORDER BY created_at DESC LIMIT ?",
+                "SELECT rowid, * FROM processed_messages WHERE status = ? ORDER BY rowid DESC LIMIT ?",
                 (status, limit),
             ).fetchall()
         else:
             rows = self._conn.execute(
-                "SELECT * FROM processed_messages ORDER BY created_at DESC LIMIT ?",
+                "SELECT rowid, * FROM processed_messages ORDER BY rowid DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def list_messages_with_audits(
+        self,
+        *,
+        limit: int = 40,
+        status: str | None = None,
+        search: str | None = None,
+        composite_only: bool = False,
+        intent_filter: str | None = None,
+        since_minutes: int | None = None,
+    ) -> list[tuple[dict[str, Any], dict[str, dict[str, Any]]]]:
+        """Fetch recent processed messages paired with their latest brain_processed & sender audit payloads."""
+        clauses: list[str] = []
+        params: list[Any] = []
+
+        if status == "actionable":
+            clauses.append("status IN ('shadow_ready', 'sent', 'need_human', 'failed')")
+        elif status and status != "all":
+            clauses.append("status = ?")
+            params.append(status)
+
+        if composite_only:
+            clauses.append("intent LIKE '%+%'")
+
+        if intent_filter and intent_filter.strip():
+            inf = intent_filter.strip()
+            if inf == "__composite__":
+                clauses.append("intent LIKE '%+%'")
+            else:
+                clauses.append("COALESCE(intent, '') LIKE ?")
+                params.append(f"%{inf}%")
+
+        if since_minutes and int(since_minutes) > 0:
+            cutoff = (datetime.now(timezone.utc) - timedelta(minutes=int(since_minutes))).isoformat()
+            clauses.append("created_at >= ?")
+            params.append(cutoff)
+
+        if search and search.strip():
+            like = f"%{search.strip()}%"
+            clauses.append(
+                "(session_name LIKE ? OR sender_name LIKE ? OR content_preview LIKE ? OR COALESCE(intent, '') LIKE ? OR COALESCE(reply_text, '') LIKE ?)"
+            )
+            params.extend([like, like, like, like, like])
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(int(limit), 500)))
+
+        msg_rows = self._conn.execute(
+            f"SELECT rowid, * FROM processed_messages {where} ORDER BY rowid DESC LIMIT ?",
+            params,
+        ).fetchall()
+        msgs = [dict(r) for r in msg_rows]
+        if not msgs:
+            return []
+
+        hashes = [m["msg_hash"] for m in msgs]
+        placeholders = ",".join("?" for _ in hashes)
+        audit_rows = self._conn.execute(
+            f"""
+            SELECT msg_hash, stage, payload_json
+            FROM audit_logs
+            WHERE msg_hash IN ({placeholders})
+              AND stage IN ('brain_processed', 'sender')
+            ORDER BY id ASC
+            """,
+            hashes,
+        ).fetchall()
+
+        audit_map: dict[str, dict[str, dict[str, Any]]] = {}
+        for ar in audit_rows:
+            mh = str(ar["msg_hash"])
+            st = str(ar["stage"])
+            try:
+                payload = json.loads(ar["payload_json"])
+            except Exception:
+                payload = {}
+            audit_map.setdefault(mh, {})[st] = payload
+
+        hq_rows = self._conn.execute(
+            f"""
+            SELECT id, msg_hash, resolved, resolution_json, resolved_at, context_json
+            FROM human_queue
+            WHERE msg_hash IN ({placeholders})
+            ORDER BY id ASC
+            """,
+            hashes,
+        ).fetchall()
+        for hr in hq_rows:
+            mh = str(hr["msg_hash"])
+            try:
+                ctx = json.loads(hr["context_json"] or "{}")
+            except Exception:
+                ctx = {}
+            try:
+                res_obj = json.loads(hr["resolution_json"] or "{}")
+            except Exception:
+                res_obj = {}
+            audit_map.setdefault(mh, {})["_human_queue"] = {
+                "id": int(hr["id"]),
+                "resolved": bool(hr["resolved"]),
+                "resolved_at": str(hr["resolved_at"] or ""),
+                "resolution": res_obj if isinstance(res_obj, dict) else {},
+                "context": ctx if isinstance(ctx, dict) else {},
+            }
+
+        return [(m, audit_map.get(m["msg_hash"], {})) for m in msgs]
+
+    def get_shadow_feed_counts(self) -> dict[str, int]:
+        rows = self._conn.execute(
+            "SELECT status, COUNT(*) AS cnt FROM processed_messages GROUP BY status"
+        ).fetchall()
+        by_status = {str(r["status"]): int(r["cnt"]) for r in rows}
+        composite_cnt = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM processed_messages WHERE status IN ('shadow_ready', 'sent') AND intent LIKE '%+%'"
+            ).fetchone()[0]
+        )
+        pending_human = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM human_queue WHERE resolved = 0"
+            ).fetchone()[0]
+        )
+        actionable_cnt = sum(
+            by_status.get(k, 0) for k in ("shadow_ready", "sent", "need_human", "failed")
+        )
+        return {
+            "all": sum(by_status.values()),
+            "actionable": actionable_cnt,
+            "shadow_ready": by_status.get("shadow_ready", 0),
+            "sent": by_status.get("sent", 0),
+            "need_human": by_status.get("need_human", 0),
+            "pending_human": pending_human,
+            "ignored": by_status.get("ignored", 0),
+            "composite": composite_cnt,
+        }
+
+    def get_human_item_by_msg_hash(self, msg_hash: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM human_queue WHERE msg_hash = ? ORDER BY id DESC LIMIT 1",
+            (msg_hash,),
+        ).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["context"] = json.loads(item.pop("context_json") or "{}")
+        item["resolved"] = bool(item["resolved"])
+        item["resolution"] = json.loads(item.pop("resolution_json") or "{}")
+        return item
+
+    def delete_messages_by_hashes(self, msg_hashes: list[str]) -> dict[str, int]:
+        """Atomically delete selected trace records from processed_messages, audit_logs, and human_queue.
+        Never touches learned_memories!
+        """
+        clean = list(dict.fromkeys(h.strip() for h in msg_hashes if h and h.strip()))
+        if not clean:
+            return {"deleted_messages": 0, "deleted_audits": 0, "deleted_human": 0}
+        del_m = 0
+        del_a = 0
+        del_h = 0
+        for i in range(0, len(clean), 200):
+            chunk = clean[i : i + 200]
+            ph = ",".join("?" for _ in chunk)
+            del_h += self._conn.execute(f"DELETE FROM human_queue WHERE msg_hash IN ({ph})", chunk).rowcount
+            del_a += self._conn.execute(f"DELETE FROM audit_logs WHERE msg_hash IN ({ph})", chunk).rowcount
+            del_m += self._conn.execute(f"DELETE FROM processed_messages WHERE msg_hash IN ({ph})", chunk).rowcount
+        self._conn.commit()
+        return {"deleted_messages": del_m, "deleted_audits": del_a, "deleted_human": del_h}
+
+    def resolve_all_pending_human(self, *, note: str = "一键批量归档清空待处理队列") -> int:
+        now_iso = _utc_now_iso()
+        res_payload = json.dumps({"resolution_mode": "just_resolve", "note": note}, ensure_ascii=False)
+        cur = self._conn.execute(
+            "UPDATE human_queue SET resolved = 1, resolution_json = ?, resolved_at = ? WHERE resolved = 0",
+            (res_payload, now_iso),
+        )
+        self._conn.commit()
+        return int(cur.rowcount)
+
+    def clear_messages_by_scope(self, scope: str) -> dict[str, int]:
+        """Clear shadow-feed records by scope while strictly preserving learned_memories."""
+        if scope == "all":
+            del_h = self._conn.execute("DELETE FROM human_queue").rowcount
+            del_a = self._conn.execute("DELETE FROM audit_logs").rowcount
+            del_m = self._conn.execute("DELETE FROM processed_messages").rowcount
+            self._conn.commit()
+            return {"deleted_messages": del_m, "deleted_audits": del_a, "deleted_human": del_h}
+
+        if scope == "llm_offline":
+            rows = self._conn.execute(
+                """
+                SELECT DISTINCT msg_hash FROM audit_logs
+                WHERE payload_json LIKE '%10061%'
+                   OR payload_json LIKE '%积极拒绝%'
+                   OR payload_json LIKE '%Model unloaded%'
+                   OR payload_json LIKE '%大模型调用全部失败%'
+                """
+            ).fetchall()
+            hashes = [str(r["msg_hash"]) for r in rows if r["msg_hash"]]
+            return self.delete_messages_by_hashes(hashes)
+
+        if scope in ("ignored", "shadow_ready", "need_human"):
+            rows = self._conn.execute(
+                "SELECT msg_hash FROM processed_messages WHERE status = ?",
+                (scope,),
+            ).fetchall()
+            hashes = [str(r["msg_hash"]) for r in rows if r["msg_hash"]]
+            return self.delete_messages_by_hashes(hashes)
+
+        return {"deleted_messages": 0, "deleted_audits": 0, "deleted_human": 0}
 
     def get_dashboard_stats(self) -> dict[str, Any]:
         rows = self._conn.execute(

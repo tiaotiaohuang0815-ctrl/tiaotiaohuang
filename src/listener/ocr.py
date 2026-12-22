@@ -216,17 +216,31 @@ class VisualInspector:
             bgr = rgb[:, :, ::-1].copy()
             return bgr, buf.getvalue()
 
-    def detect_red_dots(self, bgr_image: Any) -> list[RedDotCandidate]:
-        """Locate unread red badge contours in the session-list ROI."""
+    def detect_red_dots(
+        self,
+        bgr_image: Any,
+        *,
+        avatar_strip_x: tuple[int, int] | None = None,
+    ) -> list[RedDotCandidate]:
+        """Locate genuine WeCom unread red badges on avatar top-right corners (rejecting avatar interiors).
+
+        WeCom 5.x unread badges have a distinct coral-red fill (#FC5A4E / HSV≈[2,176,252]),
+        smooth circular/pill outer silhouette (solidity >= 0.78), and sit exclusively at the
+        top-right edge of the avatar column rather than inside avatar photos or message text.
+        """
         import cv2  # type: ignore
         import numpy as np  # type: ignore
 
+        if bgr_image is None or getattr(bgr_image, "size", 0) == 0:
+            return []
+
+        h_img, w_img = int(bgr_image.shape[0]), int(bgr_image.shape[1])
         hsv = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2HSV)
         ranges = self.ocr_config.get(
             "red_dot_hsv_ranges",
             [
-                {"lower": [0, 120, 120], "upper": [10, 255, 255]},
-                {"lower": [170, 120, 120], "upper": [180, 255, 255]},
+                {"lower": [0, 145, 200], "upper": [8, 255, 255]},
+                {"lower": [172, 145, 200], "upper": [180, 255, 255]},
             ],
         )
         mask = None
@@ -237,8 +251,24 @@ class VisualInspector:
         if mask is None:
             return []
 
+        # Enforce WeCom coral-red RGB purity (R >= 210 and R - max(G,B) >= 95) to reject muddy brick/tan avatar pixels
+        b_ch = bgr_image[:, :, 0].astype(np.int16)
+        g_ch = bgr_image[:, :, 1].astype(np.int16)
+        r_ch = bgr_image[:, :, 2].astype(np.int16)
+        rgb_red = ((r_ch >= 210) & ((r_ch - np.maximum(g_ch, b_ch)) >= 95)).astype(np.uint8) * 255
+        mask = cv2.bitwise_and(mask, rgb_red)
+
+        # Restrict horizontal search band to the avatar top-right badge strip on real session_list crops
+        if avatar_strip_x is not None:
+            x_lo, x_hi = max(0, int(avatar_strip_x[0])), min(w_img, int(avatar_strip_x[1]))
+        elif w_img >= 180:
+            x_lo = int(self.ocr_config.get("red_dot_x_min_px", 38))
+            x_hi = min(w_img, int(self.ocr_config.get("red_dot_x_max_px", 76)))
+        else:
+            x_lo, x_hi = 0, w_img
+
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        min_area = float(self.ocr_config.get("min_red_dot_area_px", 16))
+        min_area = float(self.ocr_config.get("min_red_dot_area_px", 48))
         max_area = float(self.ocr_config.get("max_red_dot_area_px", 800))
 
         dots: list[RedDotCandidate] = []
@@ -247,27 +277,69 @@ class VisualInspector:
             if not (min_area <= area <= max_area):
                 continue
             x, y, w, h = cv2.boundingRect(cnt)
+            if w < 8 or h < 8 or w > 48 or h > 30:
+                continue
+            cx = x + w // 2
+            cy = y + h // 2
+            if not (x_lo <= cx <= x_hi):
+                continue
             aspect = w / max(1, h)
-            if 0.5 <= aspect <= 2.2:
-                dots.append(RedDotCandidate(x=x + w // 2, y=y + h // 2, area=area))
+            if not (0.72 <= aspect <= 2.35):
+                continue
+            # Smooth circular/pill silhouette check: rejects jagged avatar fragments & logos
+            hull = cv2.convexHull(cnt)
+            hull_area = float(cv2.contourArea(hull))
+            if hull_area <= 0 or (area / hull_area) < 0.76:
+                continue
+            # Interior extent & purity check:
+            # - Scale-invariant filled extent (cnt_pixels / bbox): circles≈0.67..0.78, pills≈0.80+, triangles≈0.50
+            # - Pixels inside contour must be coral-red or white badge digits (rejects dark/multi-color avatar logos)
+            roi_mask = np.zeros((h, w), dtype=np.uint8)
+            cv2.drawContours(roi_mask, [cnt - [x, y]], -1, 255, thickness=-1)
+            cnt_pixels = int(np.count_nonzero(roi_mask))
+            if cnt_pixels <= 0 or (cnt_pixels / float(max(1, w * h))) < 0.62:
+                continue
+            sub_red = mask[y : y + h, x : x + w]
+            sub_bgr = bgr_image[y : y + h, x : x + w]
+            white_digit = (
+                (sub_bgr[:, :, 0] >= 180) & (sub_bgr[:, :, 1] >= 180) & (sub_bgr[:, :, 2] >= 180)
+            )
+            good_px = int(np.count_nonzero(((sub_red > 0) | white_digit) & (roi_mask > 0)))
+            if (good_px / cnt_pixels) < 0.78:
+                continue
+            dots.append(RedDotCandidate(x=cx, y=cy, area=area))
 
         dots.sort(key=lambda d: d.y)
         return dots
 
-    def read_text_lines(self, bgr_image: Any, min_score: float = 0.55) -> list[OCRLine]:
+    def read_text_lines(
+        self,
+        bgr_image: Any,
+        min_score: float = 0.55,
+        *,
+        crop_left_px: int = 0,
+    ) -> list[OCRLine]:
         """Run RapidOCR on a BGR image and return sorted text lines.
 
         Automatically pads short header strips (height < 100px) so RapidOCR's detector
         never drops text when the WeCom window is resized shorter (e.g. 775px height).
+        When ``crop_left_px > 0``, excludes the left avatar column from OCR while shifting
+        returned bounding boxes back into the original image coordinate frame.
         """
         import cv2  # type: ignore
 
         ocr = self._get_ocr()
-        pad = 24 if getattr(bgr_image, "shape", (999,))[0] < 100 else 0
+        x_off = 0
+        work = bgr_image
+        if crop_left_px > 0 and getattr(bgr_image, "shape", (0, 0))[1] > crop_left_px + 60:
+            x_off = int(crop_left_px)
+            work = bgr_image[:, x_off:]
+
+        pad = 24 if getattr(work, "shape", (999,))[0] < 100 else 0
         img_in = (
-            cv2.copyMakeBorder(bgr_image, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+            cv2.copyMakeBorder(work, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
             if pad > 0
-            else bgr_image
+            else work
         )
         result, _ = ocr(img_in)
         if not result:
@@ -276,7 +348,7 @@ class VisualInspector:
         for item in result:
             raw_box, text, score = item[0], str(item[1]).strip(), float(item[2])
             if text and score >= min_score:
-                box = [[float(pt[0]) - pad, float(pt[1]) - pad] for pt in raw_box] if pad > 0 else raw_box
+                box = [[float(pt[0]) - pad + x_off, float(pt[1]) - pad] for pt in raw_box]
                 lines.append(OCRLine(text=text, score=score, box=box))
         lines.sort(key=lambda ln: (ln.center_y, ln.left_x))
         return lines

@@ -282,14 +282,14 @@ def test_cancel_flow_aborts_if_neither_single_pool_has_enough(tmp_path: Path) ->
 
 
 def test_build_issue_search_queries_hours_and_overnight_morning_keywords() -> None:
-    assert build_issue_search_queries("5小时券") == ["5小时", "五小时"]
-    assert build_issue_search_queries("2小时") == ["2小时", "两小时", "二小时"]
-    assert build_issue_search_queries("三小时券") == ["3小时", "三小时"]
-    assert build_issue_search_queries("夜机券") == ["夜机", "通宵", "包夜"]
-    assert build_issue_search_queries("通宵") == ["通宵", "夜机", "包夜"]
-    assert build_issue_search_queries("早鸟券") == ["早鸟", "早包", "早机", "包早"]
-    assert build_issue_search_queries("早机") == ["早机", "早包", "早鸟", "包早"]
-    assert build_issue_search_queries("早包券") == ["早包", "早鸟", "早机", "包早"]
+    assert build_issue_search_queries("5小时券") == ["5小时", "五小时", "小时"]
+    assert build_issue_search_queries("2小时") == ["2小时", "两小时", "二小时", "小时"]
+    assert build_issue_search_queries("三小时券") == ["3小时", "三小时", "小时"]
+    assert build_issue_search_queries("夜机券") == ["夜机", "通宵", "包夜", "夜场", "夜"]
+    assert build_issue_search_queries("通宵") == ["通宵", "夜机", "包夜", "夜场", "夜"]
+    assert build_issue_search_queries("早鸟券") == ["早鸟", "早机", "早包", "包早", "早场", "上午", "早"]
+    assert build_issue_search_queries("早机") == ["早机", "早包", "早鸟", "包早", "早场", "上午", "早"]
+    assert build_issue_search_queries("早包券") == ["早包", "早机", "早鸟", "包早", "早场", "上午", "早"]
 
 
 def test_issue_selector_excludes_limited_expired_and_prefers_all_area() -> None:
@@ -500,7 +500,7 @@ def test_coupon_swap_and_overnight_morning_composite_parsing() -> None:
     sim_c = simulate_flow_plan(cancel_flow, {"store_keyword": "南岭汇佳店", "uid": "28535195", "coupon_keyword": "20"})
     iss_step = next(s for s in sim_i["steps"] if s["type"] == "select_yinxing_issue_coupon")
     can_step = next(s for s in sim_c["steps"] if s["type"] == "select_yinxing_cancel_coupons")
-    assert iss_step["search_queries"] == ["5小时", "五小时"]
+    assert iss_step["search_queries"] == ["5小时", "五小时", "小时"]
     assert "仅限子门店" in iss_step["pool"]
     assert len(can_step["pools"]) == 2
 

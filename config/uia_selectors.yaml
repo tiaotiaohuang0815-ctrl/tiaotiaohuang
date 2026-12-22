@@ -28,12 +28,12 @@ adaptive_vertical_px:
   input_bottom_inset_px: 120
 
 rois:
-  # 左侧会话列表列（含未读红点与最新消息预览）
-  session_list: [0.05, 0.11, 0.445, 0.99]
+  # 左侧会话列表列（含未读红点与最新消息预览；运行时亦会自动吸附到实际垂直分隔线）
+  session_list: [0.05, 0.11, 0.430, 0.99]
   # 中间顶部当前会话标题栏（发送前强校验用）
-  chat_header: [0.455, 0.015, 0.865, 0.085]
+  chat_header: [0.434, 0.015, 0.866, 0.085]
   # 中间聊天消息正文区（避开右侧群公告/群成员栏与底部工具栏）
-  message_area: [0.455, 0.085, 0.865, 0.715]
+  message_area: [0.434, 0.085, 0.866, 0.715]
   # 底部输入框点击点 [x, y]（归一化坐标）
   input_box_point: [0.58, 0.82]
 
@@ -57,13 +57,18 @@ controls:
 
 ocr_fallback:
   enabled: true
-  # 未读红点 HSV 颜色阈值（OpenCV 匹配企微未读红点）
+  # 左侧会话列表 OCR 跳过头像列宽度（像素）：只识别右侧群名与消息预览文字，避免头像文字/红点数字污染 OCR
+  session_avatar_skip_px: 60
+  # 未读红点 HSV 颜色阈值（精准匹配企微原生珊瑚红 #FC5A4E，过滤头像内红色衣服/图标误报）
   red_dot_hsv_ranges:
-    - lower: [0, 120, 120]
-      upper: [10, 255, 255]
-    - lower: [170, 120, 120]
+    - lower: [0, 145, 200]
+      upper: [8, 255, 255]
+    - lower: [172, 145, 200]
       upper: [180, 255, 255]
-  min_red_dot_area_px: 16
+  # 红点仅在头像右上角狭窄带检索（像素，相对于 session_list 左边缘）
+  red_dot_x_min_px: 38
+  red_dot_x_max_px: 76
+  min_red_dot_area_px: 48
   max_red_dot_area_px: 800
   # 气泡左右分界（占 message_area 宽度的比例）：大于此阈值视为右侧“自己发出”的气泡，过滤防死循环
   outgoing_bubble_x_ratio: 0.62

@@ -22,6 +22,10 @@
         <button class="nav-item active" data-tab="overview">
           <span class="nav-icon">◎</span><span>总览与模拟沙盒</span>
         </button>
+        <button class="nav-item" data-tab="shadow">
+          <span class="nav-icon">◉</span><span>影子实况与操作流</span>
+          <span class="nav-badge" id="navShadowBadge">0</span>
+        </button>
         <button class="nav-item" data-tab="reply">
           <span class="nav-icon">✎</span><span>回复逻辑编排</span>
         </button>
@@ -112,12 +116,17 @@
                 <button class="btn btn-secondary btn-sm" id="btnStartLiveListener">启动正式回复</button>
                 <button class="btn btn-secondary btn-sm" id="btnStopListener">停止监听</button>
                 <button class="btn btn-secondary btn-sm" id="btnRefreshListener">刷新日志</button>
+                <button class="btn btn-chip btn-sm" id="btnJumpShadowFeed">打开可视化操作流 →</button>
               </div>
             </div>
             <div class="status-pill-row mb-16" id="listenerStatusPills">
               <span class="pill pill-gray">监听进程：检测中...</span>
             </div>
-            <pre class="code-box" id="listenerLogTail" style="max-height:150px;overflow:auto;font-size:12px;">尚未启动企微监听进程，点击右上角「启动影子试跑」即可开始后台监控白名单群。</pre>
+            <div id="overviewShadowPreview" class="mb-16"></div>
+            <details class="raw-log-details">
+              <summary class="small muted" style="cursor:pointer;user-select:none;">展开监听进程原始终端日志</summary>
+              <pre class="code-box mt-8" id="listenerLogTail" style="max-height:150px;overflow:auto;font-size:12px;">尚未启动企微监听进程，点击右上角「启动影子试跑」即可开始后台监控白名单群。</pre>
+            </details>
           </div>
 
           <div class="card">
@@ -204,12 +213,295 @@
           </div>
         </section>
 
+        <!-- TAB 1.5: Shadow Live Feed & Visual Workflow Inspector -->
+        <section class="tab-panel" id="tab-shadow">
+          <div class="shadow-hero-card">
+            <div class="shadow-hero-left">
+              <div class="shadow-live-row">
+                <span class="live-dot" id="shadowLiveDot"></span>
+                <strong id="shadowLiveTitle">影子监听状态检测中...</strong>
+                <span class="pill pill-amber" id="shadowModeBadge">影子模式 · 绝不发企微</span>
+                <span class="pill pill-blue" id="shadowWebBadge">银杏纯推演 · 0 真实写入</span>
+              </div>
+              <div class="shadow-hero-sub" id="shadowHeroSub">
+                每条白名单群消息的完整「收件 → 门店定位 → 银杏多步拟操作 → 拟回复预览」全链路实时可视化追踪
+              </div>
+              <div class="shadow-quick-switches" id="shadowQuickSwitches">
+                <label class="hero-switch-pill" title="勾选=优先走银杏后端 HTTP API 直连（~0.3秒，异常自动回落浏览器兜底）；取消=纯 Playwright 浏览器实机模式">
+                  <input type="checkbox" id="chkQuickApiMode" />
+                  <span>⚡ API直连（浏览器兜底）</span>
+                </label>
+                <button type="button" class="hero-switch-pill" id="btnQuickTestApi" title="仅调只读 /api/auth/me 测试银杏接口连通与登录态，不会写入任何数据" style="cursor:pointer;">🧪 测API连通</button>
+                <label class="hero-switch-pill" title="开启后：银杏填完表/预查后在最终提交前暂停等你点确认；关闭后直接真提交并三层校验">
+                  <input type="checkbox" id="chkQuickBrake" checked />
+                  <span>🛑 刹车模式（提交前停）</span>
+                </label>
+                <label class="hero-switch-pill" title="开启后：绝不向企微群发任何消息；关闭后：银杏校验成功才正式回复企微">
+                  <input type="checkbox" id="chkQuickShadow" checked />
+                  <span>🔒 影子模式（不发企微）</span>
+                </label>
+                <label class="hero-switch-pill" title="开启后：联动真实银杏（API或浏览器）；关闭后：仅离线模拟推演">
+                  <input type="checkbox" id="chkQuickYinxingLive" checked />
+                  <span>🔗 银杏实机联动</span>
+                </label>
+                <label class="hero-switch-pill" title="开启后：正式回复企微消息时先右键原消息点击「引用」，再发送完成话术">
+                  <input type="checkbox" id="chkQuickQuoteReply" checked />
+                  <span>💬 回复引用原消息</span>
+                </label>
+              </div>
+            </div>
+            <div class="shadow-hero-actions">
+              <button class="btn btn-primary btn-sm" id="btnShadowStart">启动影子试跑</button>
+              <button class="btn btn-secondary btn-sm hidden" id="btnShadowStop">停止监听</button>
+              <label class="check-inline shadow-toggle-pill">
+                <input type="checkbox" id="chkShadowAutoRefresh" checked />
+                <span>5秒自动刷新</span>
+              </label>
+              <button class="btn btn-secondary btn-sm" id="btnShadowRefreshNow">立即刷新</button>
+            </div>
+          </div>
+
+          <div class="shadow-filter-grid" id="shadowFilterGrid">
+            <button type="button" class="sf-tile tone-green active" data-sf-filter="shadow_ready">
+              <div class="sf-tile-label">影子推演完成</div>
+              <div class="sf-tile-num" id="sfCntShadowReady">-</div>
+              <div class="sf-tile-sub">已生成银杏操作方案与拟回复</div>
+            </button>
+            <button type="button" class="sf-tile tone-purple" data-sf-filter="composite">
+              <div class="sf-tile-label">多步复合工作流</div>
+              <div class="sf-tile-num" id="sfCntComposite">-</div>
+              <div class="sf-tile-sub">核销+补网费 / 扣券退积分等</div>
+            </button>
+            <button type="button" class="sf-tile" data-sf-filter="actionable">
+              <div class="sf-tile-label">全部有效业务流</div>
+              <div class="sf-tile-num" id="sfCntActionable">-</div>
+              <div class="sf-tile-sub">含拟执行 + 转人工（跳过寒暄）</div>
+            </button>
+            <button type="button" class="sf-tile tone-red" data-sf-filter="need_human">
+              <div class="sf-tile-label">风控 / 歧义转人工</div>
+              <div class="sf-tile-num" id="sfCntNeedHuman">-</div>
+              <div class="sf-tile-sub">安全拦截或待人工确认门店</div>
+            </button>
+            <button type="button" class="sf-tile tone-gray" data-sf-filter="ignored">
+              <div class="sf-tile-label">0ms 静默忽略</div>
+              <div class="sf-tile-num" id="sfCntIgnored">-</div>
+              <div class="sf-tile-sub">同事消息 / 机器人 / 寒暄词</div>
+            </button>
+          </div>
+
+          <div class="card shadow-toolbar-card">
+            <div class="shadow-toolbar">
+              <div class="shadow-search-wrap">
+                <span class="shadow-search-icon">⌕</span>
+                <input type="text" id="shadowSearchInput" placeholder="搜索群名、发件人、8位会员ID、门店、金额或动作..." />
+              </div>
+              <div class="shadow-toolbar-right">
+                <select id="shadowIntentSelect" class="compact-select" style="width:auto;" title="按业务意图筛选">
+                  <option value="">全部意图</option>
+                  <option value="yinxing_netfee_adjust">💰 补扣网费</option>
+                  <option value="yinxing_issue_coupon">🎁 发券</option>
+                  <option value="yinxing_cancel_coupon">🎫 核销/作废券</option>
+                  <option value="yinxing_update_level">⭐ 改会员等级</option>
+                  <option value="yinxing_points_adjust">🪙 调整积分</option>
+                  <option value="yinxing_clear_netfee">🧹 清空网费</option>
+                  <option value="yinxing_clear_treat">🤝 重置请客关联</option>
+                  <option value="yinxing_unbind_member">🔓 会员解绑</option>
+                  <option value="yinxing_clear_deduct_coupons">🎟️ 清零抵扣券</option>
+                  <option value="yinxing_select_clear_deduct_coupons">✂️ 选择清抵扣券</option>
+                  <option value="__composite__">🔀 多步复合流</option>
+                </select>
+                <select id="shadowTimeSelect" class="compact-select" style="width:auto;" title="按时间范围筛选">
+                  <option value="0" selected>全部时间</option>
+                  <option value="15">最近 15 分钟</option>
+                  <option value="60">最近 1 小时</option>
+                  <option value="180">最近 3 小时</option>
+                  <option value="1440">今天 (24h)</option>
+                </select>
+                <select id="shadowLimitSelect" class="compact-select" style="width:auto;">
+                  <option value="30" selected>最近 30 条</option>
+                  <option value="60">最近 60 条</option>
+                  <option value="100">最近 100 条</option>
+                  <option value="200">最近 200 条</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnShadowResetFilters">↺ 重置筛选</button>
+              </div>
+            </div>
+
+            <div class="shadow-subfilter-row">
+              <div class="shadow-quick-chips" id="shadowQuickChips">
+                <button type="button" class="sq-chip active" data-subfilter="all">全部场景</button>
+                <button type="button" class="sq-chip" data-subfilter="dry_run_brake">⏸️ 实机刹车待提交</button>
+                <button type="button" class="sq-chip" data-subfilter="store_ambiguous">📍 门店歧义</button>
+                <button type="button" class="sq-chip" data-subfilter="image_check">🖼️ 待人工核图</button>
+                <button type="button" class="sq-chip" data-subfilter="risk_or_inquiry">🛡️ 风控/查询/非自动</button>
+                <button type="button" class="sq-chip" data-subfilter="fast_rule">⚡ 0ms快通道</button>
+                <button type="button" class="sq-chip" data-subfilter="llm_offline">❌ 模型离线报错</button>
+              </div>
+            </div>
+
+            <div class="shadow-options-row">
+              <div class="item-card-actions" style="flex-wrap:wrap;gap:12px;">
+                <label class="check-inline">
+                  <input type="checkbox" id="chkShadowOnlyUnresolved" checked />
+                  <span>仅看未处理转人工</span>
+                </label>
+                <label class="check-inline">
+                  <input type="checkbox" id="chkShadowExpandAll" />
+                  <span>默认展开银杏逐行步骤</span>
+                </label>
+                <label class="check-inline">
+                  <input type="checkbox" id="chkShadowHideOffline" checked />
+                  <span>隐藏模型离线报错</span>
+                </label>
+              </div>
+              <div class="shadow-clear-group">
+                <select id="shadowClearScope" class="compact-select" style="width:auto;font-size:12px;">
+                  <option value="resolve_all_pending">一键归档全部待处理人工（保留历史）</option>
+                  <option value="ignored">清空「0ms 静默忽略」记录</option>
+                  <option value="llm_offline">清空「模型离线报错」记录</option>
+                  <option value="need_human">清空「风控/转人工」历史记录</option>
+                  <option value="shadow_ready">清空「影子推演完成」历史记录</option>
+                  <option value="all">清空全部影子历史（保留长期记忆）</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-xs" id="btnShadowClearScope">🧹 执行清空</button>
+              </div>
+            </div>
+
+            <div class="small muted mt-8 hidden" id="shadowHiddenOfflineNote"></div>
+          </div>
+
+          <div class="shadow-batch-bar" id="shadowBatchBar">
+            <div class="shadow-batch-left">
+              <button type="button" class="btn btn-secondary btn-xs" id="btnShadowSelectAll">☑ 全选本页</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btnShadowUnselectAll">取消勾选</button>
+              <span class="pill pill-gray" id="shadowSelectedBadge">已勾选 0 条</span>
+              <span class="small muted hidden" id="shadowPauseHint">· 已暂停 5 秒自动刷新</span>
+            </div>
+            <div class="shadow-batch-actions">
+              <button type="button" class="btn btn-secondary btn-xs shadow-batch-btn" id="btnShadowBatchResolve" data-batch-action="resolve" disabled>✓ 批量标记完成</button>
+              <button type="button" class="btn btn-secondary btn-xs shadow-batch-btn" id="btnShadowBatchIgnoreCase" data-batch-action="ignore_case" disabled>✕ 批量忽略此类(建记忆)</button>
+              <button type="button" class="btn btn-secondary btn-xs shadow-batch-btn" id="btnShadowBatchIgnoreSender" data-batch-action="ignore_sender" disabled>🔇 批量忽略发件人</button>
+              <button type="button" class="btn btn-emerald btn-xs shadow-batch-btn" id="btnShadowBatchConfirmExec" data-batch-action="confirm_execute" disabled>🚀 批量确认提交银杏</button>
+              <button type="button" class="btn btn-danger-outline btn-xs shadow-batch-btn" id="btnShadowBatchDelete" data-batch-action="delete" disabled>🗑️ 批量删除</button>
+            </div>
+          </div>
+
+          <div id="shadowFeedList" class="shadow-feed-list">
+            <div class="card empty-state">正在加载影子实况操作流...</div>
+          </div>
+        </section>
+
         <!-- TAB 2: Reply Logic Studio -->
         <section class="tab-panel" id="tab-reply">
+          <!-- 0A. Editable Post-Action Quick Reply Phrases -->
           <div class="card">
             <div class="card-header">
               <div>
-                <h2>1. 外部群消息类型识别 & 安全阈值</h2>
+                <h2>💬 1. 操作完成常用回复话语库（实时可编辑）</h2>
+                <p class="muted">机器人完成银杏后台操作后，直接按对应动作从这里挑选话语回复客户（支持纯口语如「好了」「补好了」，也支持插变量）</p>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnQpPresetShort">✨ 一键极简口语风（好了/发好了）</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnQpPresetDetailed">📋 带会员ID核对风</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAddQuickPhrase">+ 新增话语分组</button>
+              </div>
+            </div>
+
+            <div class="field-row-2 mb-16">
+              <label class="check-card">
+                <input type="checkbox" id="rlUseQuickPhrases" checked />
+                <div>
+                  <strong>启用操作完成常用回复话语</strong>
+                  <div class="muted small">开启后，每次操作成功优先按下方对应动作的话语库回复（关闭则回退到底部模板规则）</div>
+                </div>
+              </label>
+              <label class="field">
+                <span>同动作多条话语选用策略</span>
+                <select id="rlQuickStrategy">
+                  <option value="first">固定用第一条（最稳定统一）</option>
+                  <option value="rotate">多条顺序轮换（更像真人值班）</option>
+                  <option value="random">多条随机抽取（防机械重复）</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="quickPhrasesContainer" class="qp-grid"></div>
+          </div>
+
+          <!-- 0B. Multi-Staff Duty Coordination (重庆玩吧同事回复好了即中止) -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>👥 2. 多同事值班协同（归属企业同事回复「好了」自动跳过防重做）</h2>
+                <p class="muted">多人同时值班时，只要识别到归属「重庆玩吧」的同事在群里回复了「好了 / 已补 / 已发 / OK」等词，立即取消待处理队列并中止填表/发言，绝不重复操作</p>
+              </div>
+            </div>
+
+            <div class="field-row-4 mb-16">
+              <label class="check-card">
+                <input type="checkbox" id="cdEnabled" checked />
+                <div>
+                  <strong>启用同事值班防重复</strong>
+                  <div class="muted small">防抖期 + 推理完成后提交前双重实景检测</div>
+                </div>
+              </label>
+              <label class="field">
+                <span>归属企业名称（企微群成员栏分组名）</span>
+                <input type="text" id="cdCompanyName" value="重庆玩吧" placeholder="重庆玩吧" />
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="cdAutoDiscover" checked />
+                <div>
+                  <strong>自动读取企微右侧「群成员」名单</strong>
+                  <div class="muted small">打开群窗口时自动发现「重庆玩吧 &gt;」下所有同事</div>
+                </div>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="cdAutoResolveHq" checked />
+                <div>
+                  <strong>同事回复后自动归档待确认队列</strong>
+                  <div class="muted small">自动关闭同群近 10 分钟内未处理的待人工/刹车项</div>
+                </div>
+              </label>
+            </div>
+
+            <div class="field-row-3 mb-16">
+              <label class="field">
+                <span>同事已处理防重窗口（秒）</span>
+                <input type="number" id="cdSuppressSec" min="15" max="600" step="15" value="120" />
+              </label>
+              <div class="field" style="grid-column: span 2;">
+                <span>企微群成员栏自动发现的同事（实时同步）</span>
+                <div class="tag-list" id="cdDiscoveredTags">
+                  <span class="small muted">打开任意企微群并展开右侧「群成员」面板后将自动发现</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div>
+                <h3 class="section-sub">归属「重庆玩吧」值班同事名单（支持增删）</h3>
+                <div class="tag-input-row">
+                  <input type="text" id="inputCdColleague" placeholder="输入同事昵称/姓名如：谭伟、小齐-15823245716，回车添加" />
+                  <button type="button" class="btn btn-secondary" id="btnAddCdColleague">添加</button>
+                </div>
+                <div class="tag-list" id="cdColleagueTags"></div>
+              </div>
+              <div>
+                <h3 class="section-sub">同事已处理判定词（命中即取消重复处理）</h3>
+                <div class="tag-input-row">
+                  <input type="text" id="inputCdDoneWord" placeholder="输入完成词如：好了、已补、已发、搞定，回车添加" />
+                  <button type="button" class="btn btn-secondary" id="btnAddCdDoneWord">添加</button>
+                </div>
+                <div class="tag-list" id="cdDoneTags"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>3. 外部群消息类型识别 & 安全阈值</h2>
                 <p class="muted">配置不同消息载体的处理方式（无需 @我），以及静默忽略词和敏感转人工词</p>
               </div>
             </div>
@@ -308,9 +600,19 @@
                 <h2>Playwright 浏览器全局保护设置</h2>
                 <p class="muted">首次人工登录保存至 browser_profile 即可复用登录态；影子试跑默认不操作真实银杏后台，写操作默认提交前拦截</p>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnOpenYinxingLogin">打开浏览器登录银杏（保存登录态）</button>
+              <div class="item-card-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnTestYinxingApi">🧪 测试 API 连通性</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenYinxingLogin">打开浏览器登录银杏（保存登录态）</button>
+              </div>
             </div>
-            <div class="field-row-2 mb-16">
+            <div class="field-row-3 mb-16">
+              <label class="field">
+                <span>银杏执行引擎模式</span>
+                <select id="waExecutionEngine">
+                  <option value="browser_only">🌐 浏览器实机模式（Playwright 可视化填表截图）</option>
+                  <option value="api_first">⚡ API 直连模式（~0.3秒，异常自动浏览器兜底）</option>
+                </select>
+              </label>
               <label class="field">
                 <span>银杏网页版基址（所有操作流用 {{base_url}} 引用）</span>
                 <input type="text" id="waBaseUrl" value="http://8.156.41.136:8445" placeholder="http://8.156.41.136:8445" />
@@ -373,10 +675,172 @@
           <div class="card">
             <div class="card-header">
               <div>
+                <h2>0. 全自动门店清单与在线状态同步引擎</h2>
+                <p class="muted">告别手动导表：新群首次发消息自动从缓存建链，后台定时自动拉取银杏新开/迁服分店并刷新全部在线状态（高速 Cookie 直连，不抢占浏览器）</p>
+              </div>
+              <div class="item-card-actions" style="flex-wrap:wrap;gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnToggleSyncedGroups">📋 查看已同步的群</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAutoSyncAll">🔄 立即全自动同步全部门店与在线状态</button>
+              </div>
+            </div>
+
+            <div id="autoSyncStatusBar" class="status-pill-row mb-16">
+              <span class="pill pill-gray">正在读取自动同步状态...</span>
+            </div>
+
+            <div id="syncedGroupsPanel" class="synced-groups-panel hidden mb-16">
+              <div class="item-card-head" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                <div id="syncedGroupsSummaryPills" class="status-pill-row">
+                  <span class="pill pill-gray">正在加载已同步的群列表...</span>
+                </div>
+                <div class="item-card-actions" style="flex-wrap:wrap;gap:6px;">
+                  <select id="syncedGroupsFilter" class="compact-select" style="font-size:12px;">
+                    <option value="all">全部已纳管项</option>
+                    <option value="exact">精确白名单群</option>
+                    <option value="bound">已绑实景门店表</option>
+                    <option value="unbound">未绑实景表（待补齐）</option>
+                    <option value="regex">正则覆盖 / 仅实景表连锁</option>
+                  </select>
+                  <input
+                    type="search"
+                    id="syncedGroupsSearch"
+                    placeholder="🔍 搜已同步群名 / 连锁 / 城市..."
+                    style="width:190px;padding:5px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;"
+                  />
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnRefreshSyncedGroups">🔄 刷新</button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnCloseSyncedGroups">收起</button>
+                </div>
+              </div>
+              <div class="table-wrap chain-store-table-wrap" style="max-height:300px;">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>已同步企微群 / 匹配规则</th><th>白名单状态</th><th>绑定的实景连锁与在线状态</th><th>快捷操作</th></tr>
+                  </thead>
+                  <tbody id="syncedGroupsBody">
+                    <tr><td colspan="4" class="empty-state">点击上方「📋 查看已同步的群」加载清单</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="field-row-3 mb-16">
+              <label class="check-card">
+                <input type="checkbox" id="catAutoSyncEnabled" checked />
+                <div>
+                  <strong>开启后台定时全自动同步</strong>
+                  <div class="muted small">监听运行时后台定期拉取新开分店与全量在线/离线状态并热加载</div>
+                </div>
+              </label>
+              <label class="field">
+                <span>后台自动同步周期</span>
+                <select id="catAutoSyncHours">
+                  <option value="2">每 2 小时同步一次</option>
+                  <option value="4">每 4 小时同步一次</option>
+                  <option value="6" selected>每 6 小时同步一次（推荐）</option>
+                  <option value="12">每 12 小时同步一次</option>
+                  <option value="24">每 24 小时同步一次</option>
+                </select>
+              </label>
+              <label class="check-card">
+                <input type="checkbox" id="catAutoBindNew" checked />
+                <div>
+                  <strong>新群首条消息零配置自动建链</strong>
+                  <div class="muted small">遇到未绑定实景表的新白名单群，毫秒级自动从银杏缓存建链并探在线</div>
+                </div>
+              </label>
+            </div>
+
+            <div class="item-card">
+              <div class="item-card-head" style="flex-wrap:wrap;gap:8px;">
+                <strong>⚡ 快速纳管新群（自动加白名单 + 自动匹配实景门店 + 实时探测在线状态）</strong>
+                <div class="item-card-actions" style="flex-wrap:wrap;gap:8px;">
+                  <button type="button" class="btn btn-emerald btn-sm" id="btnManualScanStart">🖐️ 开始手动滑动录制（推荐·自己看边界）</button>
+                  <button type="button" class="btn btn-danger btn-sm hidden" id="btnManualScanStop">⏹️ 停止录制并查看扫到的群</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnPickWecomScrollRoi">🎯 框选企微滑动范围</button>
+                  <select id="wecomScanScrollPages" class="compact-select" title="控制自动后台向下滚动的屏数">
+                    <option value="0">自动：仅当前可见</option>
+                    <option value="3">自动：向下滑 3 屏</option>
+                    <option value="6" selected>自动：向下滑 6 屏</option>
+                    <option value="12">自动：向下滑 12 屏</option>
+                    <option value="25">自动：滑 25 屏 / 到底</option>
+                  </select>
+                  <label class="check-inline" title="自动滑动完成后滚回起始位置">
+                    <input type="checkbox" id="wecomScanReturnTop" checked />
+                    <span class="small">滚回原位</span>
+                  </label>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnScanWecomGroups">🔍 自动滑动扫群</button>
+                </div>
+              </div>
+
+              <div id="manualScanLiveBar" class="manual-scan-live-bar hidden">
+                <div class="item-card-head" style="flex-wrap:wrap;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="rec-dot"></span>
+                    <strong style="color:#991b1b;">正在实时录制企业微信群聊（绝不抢焦点、不点红点）</strong>
+                    <span id="manualScanStatsPills" class="status-pill-row"></span>
+                  </div>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnManualScanStopInline">⏹️ 停止录制并查看结果</button>
+                </div>
+                <div class="small" style="margin-top:6px;color:#7f1d1d;">
+                  请切到企业微信窗口，<strong>用鼠标滚轮按你自己的节奏慢慢向下滑动到想要结束的位置</strong>（可上下微调确认边界，后台每 0.32 秒自动抓取一次），滑完后点右上角「停止录制」即可看到全部群！
+                </div>
+                <div id="manualScanTicker" class="small muted" style="margin-top:6px;">等待捕获新群...</div>
+              </div>
+
+              <div id="wecomRoiPickerBox" class="wecom-roi-picker hidden">
+                <div class="item-card-head" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                  <div>
+                    <strong class="small">🎯 选中企业微信消息列表滑动范围</strong>
+                    <span id="wecomRoiCoordBadge" class="pill pill-blue" style="margin-left:6px;">当前选区：自动适配列表框</span>
+                    <div class="muted small">在下方企微画面上<strong>按住鼠标左键拖拽</strong>，即可框选要向下滑动并识别的消息列表区域（可避开顶部置顶区，全程后台滚轮不点击任何群）</div>
+                  </div>
+                  <div class="item-card-actions">
+                    <label class="check-inline">
+                      <input type="checkbox" id="wecomSaveRoiDefault" />
+                      <span class="small">扫描时保存为默认框</span>
+                    </label>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnRefreshWecomPreview">🔄 刷新画面</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnResetWecomRoi">↩️ 恢复自动框</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="btnCloseWecomRoi">收起</button>
+                  </div>
+                </div>
+                <div id="wecomRoiStage" class="wecom-roi-stage">
+                  <img id="wecomRoiImg" alt="企业微信滑动范围预览" draggable="false" />
+                  <div id="wecomRoiRect" class="wecom-roi-rect hidden">
+                    <span class="wecom-roi-rect-tag">企微消息列表滑动范围</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="wecomScanResultBox" class="form-stack hidden" style="margin-top:10px;padding:10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;"></div>
+
+              <div class="form-stack" style="margin-top:10px;">
+                <label class="field">
+                  <span>直接粘贴新企微群名（每行一个；无需手动填服务器/商户ID，系统自动从银杏全量库识别）</span>
+                  <textarea id="autoSyncExtraGroups" rows="3" placeholder="例如：&#10;【VIP】西安【G-Park电竞公园】售后群&#10;【VIP】矩阵Plus【青岛绿洲电竞】售后群"></textarea>
+                </label>
+                <div class="item-card-head" style="margin-top:4px;">
+                  <label class="check-inline">
+                    <input type="checkbox" id="autoSyncAddWhitelist" checked />
+                    <span>同时自动加入企微监控白名单（whitelist.group.exact）</span>
+                  </label>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnAutoSyncPasteGroups">⚡ 一键纳管上方新群</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="autoSyncResultBox" class="hidden" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
                 <h2>1. 连锁门店清单管理（群绑定连锁范围 → 封闭模糊匹配出精确商户ID）</h2>
                 <p class="muted">将每个企微群（含连锁大群与单独拉的单店群）绑定到其所属连锁的门店清单，取消勾选离线老商户，支持 CSV/Excel/JSON 导入导出及从银杏一键拉取</p>
               </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnToggleCatalogSection">▴ 收起清单管理</button>
             </div>
+            <div id="catalogSectionBody">
             <div class="field-row-4 mb-16">
               <label class="field">
                 <span>本地模糊匹配最低接受分：<strong id="catMinScoreVal">0.62</strong></span>
@@ -405,14 +869,25 @@
             <div class="flow-workbench">
               <div class="card flow-sidebar-card" style="padding:12px;">
                 <div class="card-header compact">
-                  <h3>连锁清单</h3>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <h3>连锁清单</h3>
+                    <span id="chainCountBadge" class="pill pill-gray">0 条</span>
+                  </div>
                   <button class="btn btn-primary btn-sm" id="btnNewChain">+ 新建</button>
                 </div>
-                <div id="chainList" class="flow-list"></div>
+                <input
+                  type="search"
+                  id="chainSearchInput"
+                  class="chain-search-input"
+                  placeholder="🔍 搜连锁名 / 城市 / 群词 / 门店名 / 商户ID..."
+                />
+                <div id="chainList" class="flow-list chain-list-scroll"></div>
+                <div id="chainListFooter" style="margin-top:8px;"></div>
               </div>
               <div class="card flow-editor-card" id="chainEditorPanel" style="padding:16px;">
                 <div class="empty-state">请选择左侧一条连锁清单，或点击“+ 新建”导入该连锁下的全部门店</div>
               </div>
+            </div>
             </div>
           </div>
 
@@ -621,7 +1096,8 @@
               <label class="field">
                 <span>上下文长度 (Context)</span>
                 <select id="localCtxLen">
-                  <option value="4096" selected>4096（8G 显存识图推荐）</option>
+                  <option value="6144" selected>6144（11工作流+识图推荐）</option>
+                  <option value="4096">4096（8G 显存省显存模式）</option>
                   <option value="8192">8192（长上下文）</option>
                   <option value="2048">2048（极致省显存）</option>
                 </select>
@@ -818,6 +1294,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261222d"></script>
 </body>
 </html>

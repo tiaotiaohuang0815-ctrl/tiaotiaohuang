@@ -44,16 +44,45 @@ def render_calibration_image(
         _, rect = found
         bgr = listener.capture_window_bgr(rect, prefer_print_window=True)
 
-        list_norm = listener.get_roi_norm(rect, "session_list")
-        header_norm = listener.get_roi_norm(rect, "chat_header")
-        msg_norm = listener.get_roi_norm(rect, "message_area")
+        list_norm = listener.get_roi_norm(rect, "session_list", window_bgr=bgr)
+        header_norm = listener.get_roi_norm(rect, "chat_header", window_bgr=bgr)
+        msg_norm = listener.get_roi_norm(rect, "message_area", window_bgr=bgr)
         list_bgr, _ = listener.inspector.crop_bgr(bgr, list_norm)
-        red_dots = listener.inspector.detect_red_dots(list_bgr)
+        avatar_skip_px = listener.get_session_avatar_skip_px(list_bgr)
+        raw_dots = listener.inspector.detect_red_dots(list_bgr)
+        list_lines = listener.read_session_list_text_lines(list_bgr)
+        rows = listener.parse_session_list_rows(list_lines, float(list_bgr.shape[1]), raw_dots)
+        # Keep only red dots aligned with the top-right corner of a real session row title
+        title_ys = [r.center_y - 10.0 for r in rows]
+        red_dots = (
+            [d for d in raw_dots if any(-22.0 <= (d.y - ty) <= 12.0 for ty in title_ys)]
+            if title_ys
+            else raw_dots
+        )
         header_ocr = listener.read_chat_header(rect, window_bgr=bgr)
 
         annotated = bgr.copy()
+        sl_x1 = int(rect.width * list_norm[0])
+        sl_y1 = int(rect.height * list_norm[1])
+        sl_x2 = int(rect.width * list_norm[2])
+        sl_y2 = int(rect.height * list_norm[3])
+        msg_list_x1 = min(sl_x2 - 20, sl_x1 + avatar_skip_px)
+
+        # Draw excluded avatar strip in subtle gray and message-only OCR area in bright green
+        if avatar_skip_px > 0:
+            cv2.rectangle(annotated, (sl_x1, sl_y1), (msg_list_x1, sl_y2), (170, 170, 170), 1)
+        cv2.rectangle(annotated, (msg_list_x1, sl_y1), (sl_x2, sl_y2), (0, 200, 0), 2)
+        cv2.putText(
+            annotated,
+            "session_list (msg only)",
+            (msg_list_x1 + 6, max(22, sl_y1 + 22)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (0, 200, 0),
+            2,
+        )
+
         colors = {
-            "session_list": ((0, 200, 0), list_norm),
             "chat_header": ((255, 140, 0), header_norm),
             "message_area": ((210, 0, 160), msg_norm),
         }
@@ -65,11 +94,9 @@ def render_calibration_image(
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
             cv2.putText(annotated, name, (x1 + 6, max(22, y1 + 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
 
-        # Highlight detected unread red dots inside session_list
-        sl_x = int(rect.width * list_norm[0])
-        sl_y = int(rect.height * list_norm[1])
+        # Highlight ONLY verified unread red badges on avatar top-right corners
         for d in red_dots:
-            cv2.circle(annotated, (sl_x + d.x, sl_y + d.y), 11, (0, 255, 255), 2)
+            cv2.circle(annotated, (sl_x1 + d.x, sl_y1 + d.y), 11, (0, 255, 255), 2)
 
         pt = listener.get_input_point_norm(rect)
         px, py = int(rect.width * pt[0]), int(rect.height * pt[1])

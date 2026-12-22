@@ -59,7 +59,8 @@ _CN_DIGIT = {
 # WeCom @mentions use trailing space or U+2005; OCR frequently drops that space so
 # '@张珂补20网费' or '@A玩吧旋转牛马27479724补10网费' gets glued directly onto the command!
 KNOWN_AT_MENTION_RE = re.compile(
-    r"@(?:A玩吧旋转牛马|TM\s*玩吧[-—_\s]?[\u4e00-\u9fff]{2,4}|许太仁|张珂|谭伟|遭伟|李建文|李博文|李浩翔|黄龙|好运Lai)[\s\u2005\u00a0]*",
+    r"@\d{8,24}@openim\.?[\s\u2005\u00a0]*"
+    r"|@(?:A玩吧旋转牛马|TM\s*玩吧[-—_\s]?[\u4e00-\u9fff]{2,4}|许太仁|张珂|谭伟|遭伟|李建文|李博文|李浩翔|黄龙|张坤|向航|好运Lai)[\s\u2005\u00a0]*",
     re.IGNORECASE,
 )
 AT_MENTION_RE = re.compile(
@@ -85,16 +86,38 @@ _PROMO_PAIR_RE = re.compile(r"\d+\s*\.?\s*(?:得|送|满|抵|代)\s*\d+")
 _INVALID_COUPON_NAMES = {
     "1", "2", "3", "一张", "两张", "一个", "两个", "这个", "那个",
     "同上", "一样", "券", "卷", "优惠券", "无", "none", "null",
+    "个券", "张券", "这券", "那券", "这个券", "那个券", "这张券", "那张券",
 }
+_QUOTE_CANCEL_REPLY_RE = re.compile(
+    r"^(?:把|将)?\s*(?:刚才|刚刚)?(?:这个|那个|这张|那张|这|那)?\s*(?:个|张)?(?:优惠)?[券卷]?\s*(?:作废|核销|废除|取消|撤销|删掉?|清除?|清掉?)(?:掉|一下)?$"
+    r"|^(?:作废|核销|取消|撤销|清除?|清掉?)(?:掉|一下)?(?:这个|那个|这张|那张|这|那)?(?:个|张)?(?:优惠)?[券卷]?$"
+)
 _TRANSFER_RE = re.compile(r"(?:转到|转至|转过去|转给|移到|划转到)(?!人工|客服|技术|售后)")
 _VOUCHER_CONVERT_RE = re.compile(r"抵扣[券卷]?.{0,4}改(?:成|为)?通用|改(?:成|为)?通用[券卷]?")
 _MAX_SAFE_SINGLE_NETFEE = 2000.0
+_GAME_REWARD_RE = re.compile(
+    r"(百万撤离|千万撤离|撤离奖励|出大红|出红|大红|五杀|超神|吃鸡|十杀|游戏奖励|段位奖励)"
+)
+_GAME_REWARD_REQUEST_CUE_RE = re.compile(
+    r"(?:补发?|送|发|没到账|未到账|不到账|没收到|没给补|麻烦|帮我?|帮忙|安排|给一下|\d{8})"
+)
+_BARE_UID_LINE_RE = re.compile(r"^(?:id|ID|会员)?[\d,，、\s]+$")
 SINGLE_UID_ACTIONS = {
     "yinxing_cancel_coupon",
     "yinxing_issue_coupon",
     "yinxing_update_level",
     "yinxing_points_adjust",
     "yinxing_clear_netfee",
+    "yinxing_clear_treat",
+    "yinxing_unbind_member",
+    "yinxing_clear_deduct_coupons",
+    "yinxing_select_clear_deduct_coupons",
+}
+_NEW_TOOL_INTENTS = {
+    "yinxing_clear_treat",
+    "yinxing_unbind_member",
+    "yinxing_clear_deduct_coupons",
+    "yinxing_select_clear_deduct_coupons",
 }
 
 
@@ -172,10 +195,26 @@ def parse_cn_int(token: str | int | None, default: int = 1) -> int:
     return int(m.group(0)) if m else default
 
 
+_GLUED_UID_MONEY_RE = re.compile(
+    r"(?<!\d)(2\d{7})(\d{1,3}(?:\.\d{1,2})?)(?=\s*(?:元|块(?:钱)?|网费))"
+)
+
+
+def split_glued_uid_amount(text: str) -> str:
+    """Split an 8-digit member UID (2xxxxxxx) glued directly to a netfee amount + unit.
+
+    Examples:
+        '2614546214.8网费谢谢' -> '26145462 14.8网费谢谢'
+        '2614546220元网费'     -> '26145462 20元网费'
+    Leaves 16/24-digit glued UID batches (e.g. '2718212727192131各送10元') completely untouched.
+    """
+    return _GLUED_UID_MONEY_RE.sub(r"\1 \2", text or "")
+
+
 def _find_all_8digit_uids(text: str) -> list[str]:
     """Extract 8-digit member UIDs including concatenated batches like '260356622603566526035664'."""
     out: list[str] = []
-    for m in GLUED_UIDS_RE.finditer(text or ""):
+    for m in GLUED_UIDS_RE.finditer(split_glued_uid_amount(text or "")):
         tok = m.group(1)
         if len(tok) == 8:
             out.append(tok)
@@ -323,11 +362,51 @@ def _has_multiline_distinct_uid_rows(cleaned: str) -> tuple[bool, list[tuple[str
     return (len(uid_lines) >= 2 and len(distinct_uid_sets) >= 2), pairs
 
 
+def _extract_quote_reply_cancel(cleaned: str) -> list[PlannedAction] | None:
+    """Detect WeCom quote-reply cancel instructions like:
+        万达店-小琳：
+        25864279补一张4小时大厅包时卷（误点下机)
+        把这个卷作废掉
+    Never re-issue the quoted voucher; cancel the exact quoted voucher for that UID instead!
+    """
+    lines = [ln.strip() for ln in (cleaned or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    reply_ln = re.sub(r"[，,。!！?？\s]+$", "", lines[-1]).strip()
+    if not _QUOTE_CANCEL_REPLY_RE.fullmatch(reply_ln):
+        return None
+    quoted_body = "\n".join(lines[:-1])
+    q_uids = extract_clean_uids(None, quoted_body)
+    q_acts = _extract_single_block_actions(quoted_body)
+    q_coupon_act = next(
+        (a for a in q_acts if a.intent in ("yinxing_issue_coupon", "yinxing_cancel_coupon")),
+        None,
+    )
+    if q_coupon_act is None:
+        return None
+    kw = str(q_coupon_act.fields.get("coupon_name") or q_coupon_act.fields.get("coupon_keyword") or "").strip()
+    qty = str(q_coupon_act.fields.get("quantity") or "1").strip()
+    if not kw or kw.lower() in _INVALID_COUPON_NAMES:
+        return None
+    # Strip optional zone qualifier when cancelling (e.g. '4小时大厅包时券' -> '4小时券' matches '4小时上网券')
+    m_hrs = re.search(r"(\d+(?:\.\d+)?|[一壹二两三四五六七八九十]+)\s*个?小时", kw)
+    cancel_kw = f"{parse_cn_int(m_hrs.group(1), default=1)}小时券" if m_hrs else kw
+    fields: dict[str, Any] = {"coupon_keyword": cancel_kw, "quantity": qty}
+    if q_uids:
+        fields["uid"] = q_uids
+    return [PlannedAction(intent="yinxing_cancel_coupon", fields=fields, note=f"引用作废:{reply_ln}")]
+
+
 def extract_composite_actions(text: str, *, branch_raw: str = "") -> list[PlannedAction]:
     """Deterministically detect 1..N Yinxing actions in a single sentence, preserving exact slots."""
-    cleaned = strip_at_mentions(text)
+    cleaned = split_glued_uid_amount(strip_at_mentions(text))
     if not cleaned:
         return []
+
+    # Check WeCom quote-reply cancellation FIRST so quoted '补一张...券' is NEVER re-issued!
+    quote_cancel = _extract_quote_reply_cancel(cleaned)
+    if quote_cancel:
+        return quote_cancel
 
     # Check multi-line & single-line glued different-UID / different-amount netfee batch FIRST
     multi_nf = _extract_multiline_distinct_netfee(cleaned) or _extract_inline_distinct_netfee(cleaned)
@@ -335,13 +414,35 @@ def extract_composite_actions(text: str, *, branch_raw: str = "") -> list[Planne
         return order_actions_safely(multi_nf)
 
     # Check multi-line mixed-intent distinct-UID rows (e.g. '26035813扣一张饮品券\n26002580核销3张50卷补150')
-    # Parse each line independently so UIDs NEVER bleed across rows!
+    # Also supports bare-UID lines preceding a shared command (e.g. '25970452\n24810057各核销一张饮料券'):
+    # collect pure bare-UID lines and apply the shared command to ALL of them cleanly!
     has_multi_uid_lines, line_pairs = _has_multiline_distinct_uid_rows(cleaned)
     if has_multi_uid_lines:
         per_line_actions: list[PlannedAction] = []
-        for ln, _ in line_pairs:
+        pending_bare_uids: list[str] = []
+        last_line_actions: list[PlannedAction] = []
+        for ln, ln_uids in line_pairs:
             ln_acts = _extract_single_block_actions(ln, branch_raw=branch_raw)
-            per_line_actions.extend(ln_acts)
+            if ln_acts:
+                if pending_bare_uids:
+                    # Apply this shared command to every preceding bare-UID line first!
+                    for bu in pending_bare_uids:
+                        for tmpl in ln_acts:
+                            per_line_actions.append(tmpl.model_copy(update={"fields": {**tmpl.fields, "uid": bu}}))
+                    pending_bare_uids.clear()
+                per_line_actions.extend(ln_acts)
+                last_line_actions = ln_acts
+            elif ln_uids and _BARE_UID_LINE_RE.fullmatch(ln.strip()):
+                if last_line_actions and not any(
+                    _extract_single_block_actions(nxt_ln, branch_raw=branch_raw)
+                    for nxt_ln, _ in line_pairs[line_pairs.index((ln, ln_uids)) + 1 :]
+                ):
+                    # Trailing bare-UID lines inherit the preceding shared command
+                    for bu in ln_uids:
+                        for tmpl in last_line_actions:
+                            per_line_actions.append(tmpl.model_copy(update={"fields": {**tmpl.fields, "uid": bu}}))
+                else:
+                    pending_bare_uids.extend(ln_uids)
         if per_line_actions:
             return order_actions_safely(per_line_actions)
 
@@ -405,6 +506,71 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
             found.append((m.start() + 1, PlannedAction(intent="yinxing_netfee_adjust", fields=f_topup, note=m.group(0).strip())))
             work = _strip_span(work, m.start(), m.end())
 
+    # 0c) Dedicated Yinxing `?page=工具` member actions (matched BEFORE generic cancel_coupon so 抵扣券/请客/解绑 never misroute!)
+    #     - 删除未使用的请客关联 -> yinxing_clear_treat
+    #     - 会员解绑 (excluding 美团绑定/抖音绑定) -> yinxing_unbind_member
+    #     - 清零抵扣券 (all) -> yinxing_clear_deduct_coupons
+    #     - 选择清除抵扣券 (modal select / specific deduct_keyword) -> yinxing_select_clear_deduct_coupons
+    clear_treat_re = re.compile(
+        r"(?:删除|删掉?|清除|清掉?|取消|解除|重置)(?:一下)?(?:未使用的?)?请客(?:关联)?"
+        r"|(?:未使用的?)?请客(?:关联)?(?:删除|删掉?|清除|清掉?|取消|重置)(?:一下)?"
+    )
+    for m in list(clear_treat_re.finditer(work)):
+        fields = {}
+        if uids:
+            fields["uid"] = uids
+        found.append((m.start(), PlannedAction(intent="yinxing_clear_treat", fields=fields, note=m.group(0).strip())))
+        work = _strip_span(work, m.start(), m.end())
+
+    if not re.search(r"(?:美团|抖音)\s*绑定", work):
+        unbind_re = re.compile(
+            r"(?:会员|微信|账号|账户)?(?:帮我?|麻烦|请)?(?:解绑|解除绑定)(?:一下|会员|微信|账号|账户)?"
+        )
+        for m in list(unbind_re.finditer(work)):
+            fields = {}
+            if uids:
+                fields["uid"] = uids
+            found.append((m.start(), PlannedAction(intent="yinxing_unbind_member", fields=fields, note=m.group(0).strip())))
+            work = _strip_span(work, m.start(), m.end())
+
+    clear_all_deduct_re = re.compile(
+        r"(?:把|将)?(?:全部|所有|卡里|里面)?(?:的)?抵扣[券卷](?:全部|全都|都)?(?:清零|清空|归零)(?:一下|掉)?"
+        r"|(?:清零|清空|归零)(?:一下|掉)?(?:全部|所有|卡里|里面)?(?:的)?抵扣[券卷]"
+        r"|(?:清除|清掉)(?:一下)?(?:全部|所有)(?:的)?抵扣[券卷]"
+    )
+    for m in list(clear_all_deduct_re.finditer(work)):
+        fields = {}
+        if uids:
+            fields["uid"] = uids
+        found.append((m.start(), PlannedAction(intent="yinxing_clear_deduct_coupons", fields=fields, note=m.group(0).strip())))
+        work = _strip_span(work, m.start(), m.end())
+
+    select_clear_deduct_re = re.compile(
+        r"(?:选择清除|选择清掉|选清)(?:一下)?(?:那张|这张)?\s*[「\"“]?([^\s,，。；;」\"”]{0,16}抵扣[券卷]|[^\s,，。；;」\"”]{1,12})?[」\"”]?"
+        r"|(?:把|将)?\s*[「\"“]?([^\s,，。；;的」\"”]{1,14})抵扣[券卷][」\"”]?\s*(?:选择清除|清除|清掉)(?:一下)?"
+        r"|(?:清除|清掉|扣掉)(?:一下)?(?:那张|这张)?(?:(?:[一壹二两三四五六七八九十\d]+)[张个份])?\s*[「\"“]?([^\s,，。；;」\"”]{1,14})抵扣[券卷][」\"”]?"
+    )
+    for m in list(select_clear_deduct_re.finditer(work)):
+        raw_kw = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+        raw_kw = re.sub(r"^(?:的|之|里面|卡里|会员)+", "", raw_kw).strip()
+        raw_kw = re.sub(r"(?:抵扣[券卷]|[券卷])$", "", raw_kw).strip()
+        if raw_kw in ("全部", "所有", "全部的", "所有的", "一下", "掉"):
+            # Explicit '全部/所有' maps to clear-all rather than partial select
+            fields = {}
+            if uids:
+                fields["uid"] = uids
+            found.append((m.start(), PlannedAction(intent="yinxing_clear_deduct_coupons", fields=fields, note=m.group(0).strip())))
+        else:
+            fields = {}
+            if uids:
+                fields["uid"] = uids
+            if raw_kw and raw_kw not in ("抵扣", "券", "卷"):
+                fields["deduct_keyword"] = normalize_coupon_text(raw_kw)
+            found.append(
+                (m.start(), PlannedAction(intent="yinxing_select_clear_deduct_coupons", fields=fields, note=m.group(0).strip()))
+            )
+        work = _strip_span(work, m.start(), m.end())
+
     # 1a) Ba-construction cancel coupons: 把那张10元网费赠送券作废一下 / 将两张50券核销 / 把id26503626早场卷清一下
     cancel_ba_re = re.compile(
         r"(?:把|将)\s*(?:id|ID|会员)?\s*(?:那|这|刚才的|错发的)?"
@@ -418,7 +584,7 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
         kw_raw = m.group(2)
         qty = parse_cn_int(qty_tok, default=1) if qty_tok else 1
         kw = normalize_coupon_text(kw_raw)
-        if kw:
+        if kw and kw.lower() not in _INVALID_COUPON_NAMES:
             fields: dict[str, Any] = {"coupon_keyword": kw, "quantity": str(qty)}
             if uids:
                 fields["uid"] = uids
@@ -515,13 +681,39 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
             found.append((m.start(), PlannedAction(intent="yinxing_cancel_coupon", fields=fields, note=m.group(0).strip())))
             work = _strip_span(work, m.start(), m.end())
 
-    # 2a) Issue / re-issue explicit coupons: 补一张畅享单人包的包天卷 / 补个饮品券 / 发两张4小时的券 / 补发10元饮品券
+    # 1d) Suffix-only coupon clear without leading '把/将' (e.g. '这个会员码的包夜卷清除一下', '早场卷清一下')
+    cancel_suffix_re = re.compile(
+        r"(?:那|这|会员码的?|卡里的?|账号里的?|账户里的?|他的?|她的?)?"
+        rf"(?:(?:{_QTY_TOKEN}\s*)?[张个份])?"
+        r"\s*[「\"“]?"
+        r"([^\s,，。；;的券卷]{1,14}[券卷])"
+        r"[」\"”]?\s*(?:清除?|清掉?|核销|作废|废除|取消|撤销|删掉?|消掉?)(?:一下|掉)?"
+    )
+    for m in list(cancel_suffix_re.finditer(work)):
+        qty_tok = m.group(1)
+        kw_raw = m.group(2)
+        if any(w in kw_raw for w in ("所有", "全部", "过期")):
+            continue
+        qty = parse_cn_int(qty_tok, default=1) if qty_tok else 1
+        kw = normalize_coupon_text(kw_raw)
+        if kw and kw != "券":
+            fields = {"coupon_keyword": kw, "quantity": str(qty)}
+            if uids:
+                fields["uid"] = uids
+            found.append((m.start(), PlannedAction(intent="yinxing_cancel_coupon", fields=fields, note=m.group(0).strip())))
+            work = _strip_span(work, m.start(), m.end())
+
+    # 2a) Issue / re-issue explicit coupons: 补一张畅享单人包的包天卷 / 再给补一张7折餐食券 / 发两张4小时的券
+    #     Supports compound verbs ('再给补', '帮发') and rejects netfee-complaint prose like '补29.8上机使用优惠卷扣网费了'!
     issue_re = re.compile(
-        r"(?:再|并|顺便|同时)?(?:补发|发放|发|补|赠送|送|给)(?:一下|放)?"
+        r"(?:再|并|顺便|同时)?(?:帮我?|麻烦|请)?(?:再)?(?:给)?(?:补发|发放|发|补|赠送|送|给)(?:一下|放)?"
         rf"(?:(?:{_QTY_TOKEN}\s*)?[张个份])?"
         r"\s*[「\"“]?"
         r"([^\s,，。；;券卷]{1,18}[券卷])"
         r"[」\"”]?"
+    )
+    _VALID_NUM_COUPON_START_RE = re.compile(
+        r"^\d+(?:\.\d+)?\s*(?:元|块|折|小时|分钟|天|得|送|满|抵|代|到|[-—~～]\d|的?[券卷])"
     )
     for m in list(issue_re.finditer(work)):
         qty_tok = m.group(1)
@@ -529,7 +721,14 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
         qty = parse_cn_int(qty_tok, default=1) if qty_tok else 1
         cname = cname_raw.replace("卷", "券").strip()
         cname = re.sub(r"^(?:的|之)", "", cname).strip()
+        # Strip accidental stacked verb+measure prefix (e.g. '再给' + '补一张7折餐食券' -> '7折餐食券')
+        cname = re.sub(rf"^(?:补发?|发放?|送)?(?:{_QTY_TOKEN}\s*)?[张个份]", "", cname).strip()
         cname = re.sub(r"的券$", "券", cname)
+        # Guard against netfee-reason prose starting with decimal/amount (e.g. '29.8上机使用优惠券' from '补29.8上机使用优惠卷扣网费了')!
+        if re.match(r"^\d", cname) and not _VALID_NUM_COUPON_START_RE.match(cname):
+            continue
+        if any(w in cname for w in ("使用优惠券", "忘记", "扣网费", "没用")):
+            continue
         if cname and cname != "券":
             fields = {"coupon_name": cname, "quantity": str(qty)}
             if uids:
@@ -538,11 +737,11 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
             work = _strip_span(work, m.start(), m.end())
 
     # 2b) Duration voucher without '券' word (supports OCR '各'->'名' & bare '补个6小时'):
-    #     '帮忙补6小时', '补5小时', '补三小时', '补两张2小时', '补包间5小时', '名补2个6小时包时', '和一张3小时包时'
+    #     Negative lookahead `(?!\s*(?:的)?网费)` ensures '补两个小时网费59.6' stays netfee, NOT a 2-hour coupon!
     dur_coupon_re = re.compile(
-        r"(?:(?:再|并|顺便|同时|和|加|带)?[各名]?(?:补发|发放|发|补|送)(?:一下)?"
+        r"(?:(?:再|并|顺便|同时|和|加|带)?[各名]?(?:给)?(?:补发|发放|发|补|送)(?:一下)?"
         rf"(?:(?:{_QTY_TOKEN}\s*)?[张个份])?|(?:和|加|再|并|带)\s*{_QTY_TOKEN}\s*[张个份])\s*"
-        rf"({_ZONE_PREFIX}){_QTY_TOKEN}\s*(?:个)?\s*小时(?:包时|时长)?"
+        rf"({_ZONE_PREFIX}){_QTY_TOKEN}\s*(?:个)?\s*小时(?:包时|时长)?(?!\s*(?:的)?网费)"
     )
     for m in list(dur_coupon_re.finditer(work)):
         qty_tok = m.group(1) or m.group(2)
@@ -708,9 +907,10 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
         rf"(?:各?扣掉|各?扣除|减去|撤销|各?扣)\s*(\d+(?:\.\d+)?|{_CN_MONEY_TOKEN})\s*(?:元|块(?:钱)?)?(?:网费)?(?!\s*(?:小时|分钟|天|张|个|份|积分|点积分|[\u4e00-\u9fff0-9]{{0,6}}[券卷]))"
     )
     netfee_add_re = re.compile(
-        rf"(?:(?:再|并|顺便|同时)?(?:各?补发|帮补|各?补|赠送?|送|充|出红奖励|五杀奖励|奖励)\s*(?:一下)?\s*(?:网费)?\s*(\d+(?:\.\d+)?|{_CN_MONEY_TOKEN})\s*(?:元|块(?:钱)?)?(?:的)?(?:网费)?(?!\s*(?:小时|分钟|天|张|个|份|积分|点积分)))"
+        rf"(?:(?:再|并|顺便|同时)?(?:各?补发|帮补|各?补|赠送?|送|充|返还?|反|出红奖励|五杀奖励|奖励)\s*(?:一下)?\s*(?:网费)?\s*(\d+(?:\.\d+)?|{_CN_MONEY_TOKEN})\s*(?:元|块(?:钱)?)?(?:的)?(?:网费)?(?!\s*(?:小时|分钟|天|张|个|份|积分|点积分)))"
         rf"|(?:发\s*(\d+(?:\.\d+)?|{_CN_MONEY_TOKEN})\s*(?:元|块(?:钱)?)?\s*网费(?!\s*[\u4e00-\u9fff0-9]{{0,6}}[券卷]))"
         r"|(?:(?<![\d.])(\d{1,4}(?:\.\d+)?)\s*(?:元|块(?:钱)?)?\s*网费(?!\s*[\u4e00-\u9fff0-9]{0,6}[券卷]))"
+        r"|(?:网费\s*(\d{1,4}(?:\.\d+)?)\s*(?:元|块)?(?!\s*(?:小时|分钟|天|张|个|份|积分|[\u4e00-\u9fff0-9]{0,6}[券卷])))"
     )
     for m in list(netfee_deduct_re.finditer(work)):
         amt = parse_cn_money(m.group(1))
@@ -722,7 +922,7 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
         found.append((m.start(), PlannedAction(intent="yinxing_netfee_adjust", fields=fields, note=m.group(0).strip())))
         work = _strip_span(work, m.start(), m.end())
     for m in list(netfee_add_re.finditer(work)):
-        amt = parse_cn_money(m.group(1) or m.group(2) or m.group(3) or "")
+        amt = parse_cn_money(m.group(1) or m.group(2) or m.group(3) or m.group(4) or "")
         if amt:
             fields = {"money": amt}
             if uids:
@@ -754,6 +954,40 @@ def _extract_single_block_actions(cleaned: str, *, branch_raw: str = "") -> list
             found.append((m.start(), PlannedAction(intent="yinxing_netfee_adjust", fields=fields, note=m.group(0).strip())))
             work = _strip_span(work, m.start(), m.end())
 
+    # 5b) Implicit channel/remark + amount shorthand right after UID (e.g. '26226165 探探糖238@许太仁', '26226165 美团68')
+    if uids and not found and not COUPON_HINT_RE.search(work) and "积分" not in work:
+        bare_label_netfee_re = re.compile(
+            r"(?:^|\s)([\u4e00-\u9fff]{2,8})\s*(\d{1,4}(?:\.\d+)?)\s*(?:元|块)?(?!\s*(?:小时|分钟|天|张|个|份|积分|号机?|座|楼|室|次|星|折))"
+        )
+        _NON_NETFEE_LABELS = ("查询", "查一下", "帮查", "怎么", "为什么", "机器", "电脑", "机位", "座位", "房间", "包间", "改一下", "修改", "改成", "改为", "升级", "退单", "退款", "核销", "作废", "请客", "解绑")
+        for m in list(bare_label_netfee_re.finditer(work)):
+            lbl = m.group(1).strip()
+            amt_s = m.group(2).strip()
+            if any(bad in lbl for bad in _NON_NETFEE_LABELS) or lbl.endswith("店"):
+                continue
+            try:
+                val_f = float(amt_s)
+            except ValueError:
+                continue
+            if 0 < val_f <= _MAX_SAFE_SINGLE_NETFEE:
+                fields = {"uid": uids, "money": amt_s, "remark": lbl}
+                found.append((m.start(), PlannedAction(intent="yinxing_netfee_adjust", fields=fields, note=m.group(0).strip())))
+                work = _strip_span(work, m.start(), m.end())
+                break
+
+    # 5c) Game-achievement reward without explicit yuan amount -> default 10 yuan netfee!
+    #     e.g. '百万撤离奖励没到账，麻烦补一下。' -> money='10', remark='百万撤离奖励' (NEVER 100000/1000000!)
+    if not any(a.intent == "yinxing_netfee_adjust" for _, a in found):
+        m_gr = _GAME_REWARD_RE.search(work)
+        if m_gr and _GAME_REWARD_REQUEST_CUE_RE.search(cleaned):
+            gr_name = m_gr.group(1)
+            rem = gr_name if gr_name.endswith("奖励") else f"{gr_name}奖励"
+            fields = {"money": "10", "remark": rem}
+            if uids:
+                fields["uid"] = uids
+            found.append((m_gr.start(), PlannedAction(intent="yinxing_netfee_adjust", fields=fields, note=f"游戏奖励默认补10({rem})")))
+            work = _strip_span(work, m_gr.start(), m_gr.end())
+
     # 6) Member info query (read-only)
     if not found and any(k in cleaned for k in ("查会员", "会员信息", "查一下等级", "查等级", "查余额", "查积分")):
         fields = {}
@@ -771,6 +1005,12 @@ def _action_execution_priority(action: PlannedAction) -> int:
     intent = action.intent
     if intent == "yinxing_cancel_coupon":
         return 10
+    if intent == "yinxing_clear_treat":
+        return 11
+    if intent in ("yinxing_clear_deduct_coupons", "yinxing_select_clear_deduct_coupons"):
+        return 12
+    if intent == "yinxing_unbind_member":
+        return 14
     if intent == "yinxing_points_adjust":
         delta = str(action.fields.get("points_delta") or "").strip()
         target = str(action.fields.get("target_points") or "").strip()
@@ -818,6 +1058,7 @@ def deduplicate_actions(actions: list[PlannedAction]) -> list[PlannedAction]:
             str(f.get("target_points") or "").strip(),
             str(f.get("clear_scope") or "").strip(),
             str(f.get("principal_amount") or "").strip(),
+            str(f.get("deduct_keyword") or "").strip(),
         )
         if sig not in seen:
             seen.add(sig)
@@ -849,6 +1090,18 @@ def sanitize_action_fields(action: PlannedAction, raw_text: str) -> PlannedActio
     fields = dict(action.fields)
     if action.intent.startswith("yinxing_"):
         clean_uid = extract_clean_uids(fields.get("uid"), fallback_text=raw_text)
+        # Hard anti-hallucination guard: if raw_text explicitly contains 8-digit UID(s) (e.g. '26036161扣两张50的卷补100'),
+        # NEVER allow 7B to leak an unrelated previous customer's UID (e.g. '26012825') from recent_context!
+        # Check literal substring membership so glued pairs like '27895784补3027895788补15' keep BOTH real UIDs.
+        cleaned_raw = strip_at_mentions(raw_text) if raw_text else ""
+        if cleaned_raw and clean_uid and re.search(r"\d{8}", cleaned_raw):
+            kept = [u for u in clean_uid.split(",") if u in cleaned_raw]
+            if kept:
+                clean_uid = ",".join(kept)
+            else:
+                text_uids = _find_all_8digit_uids(cleaned_raw)
+                if text_uids:
+                    clean_uid = ",".join(text_uids)
         if clean_uid:
             fields["uid"] = clean_uid
         elif "uid" in fields:
@@ -856,7 +1109,11 @@ def sanitize_action_fields(action: PlannedAction, raw_text: str) -> PlannedActio
 
     if action.intent == "yinxing_cancel_coupon":
         if fields.get("coupon_keyword"):
-            fields["coupon_keyword"] = normalize_coupon_text(str(fields["coupon_keyword"]))
+            ckw = normalize_coupon_text(str(fields["coupon_keyword"]))
+            if not ckw or ckw.lower() in _INVALID_COUPON_NAMES:
+                fields.pop("coupon_keyword", None)
+            else:
+                fields["coupon_keyword"] = ckw
         qty = parse_cn_int(fields.get("quantity"), default=1)
         fields["quantity"] = str(max(1, qty))
 
@@ -885,10 +1142,11 @@ def sanitize_action_fields(action: PlannedAction, raw_text: str) -> PlannedActio
         cleaned_raw = strip_at_mentions(raw_text)
         # If customer asked for '补一个小时网费 / 加1小时网费' without giving a yuan amount,
         # strip any guessed money (e.g. '1' from '1小时') so the bot naturally asks how many yuan to add!
+        # Keep money when an explicit yuan amount IS present (e.g. '补两个小时网费59.6' or '补1小时网费10元').
         if (
             cleaned_raw
             and re.search(r"[一壹二两三四五六七八九十\d]+\s*个?小时\s*(?:的)?网费", cleaned_raw)
-            and not re.search(r"\d+(?:\.\d+)?\s*(?:元|块)", cleaned_raw)
+            and not re.search(r"\d+(?:\.\d+)?\s*(?:元|块)|网费\s*\d+(?:\.\d+)?", cleaned_raw)
         ):
             fields.pop("money", None)
         if fields.get("money") is not None:
@@ -902,6 +1160,17 @@ def sanitize_action_fields(action: PlannedAction, raw_text: str) -> PlannedActio
                     val = parse_cn_int(raw_m, default=0)
                     if val:
                         fields["money"] = str(val)
+                    else:
+                        fields.pop("money", None)
+        # Anti-'百万撤离' hallucination: if message mentions 百万撤离/千万撤离 and LLM guessed >=10000 yuan, default to 10 yuan!
+        if cleaned_raw and re.search(r"(?:百万|千万)撤离", cleaned_raw):
+            try:
+                cur_m = float(str(fields.get("money") or "0"))
+            except ValueError:
+                cur_m = 0.0
+            if cur_m <= 0 or cur_m >= 10000:
+                fields["money"] = "10"
+                fields.setdefault("remark", "百万撤离奖励")
         if fields.get("remark"):
             rem = strip_at_mentions(str(fields["remark"])).strip()
             if rem:
@@ -921,6 +1190,15 @@ def sanitize_action_fields(action: PlannedAction, raw_text: str) -> PlannedActio
             if m_t:
                 fields["target_points"] = m_t.group(0)
 
+    elif action.intent == "yinxing_select_clear_deduct_coupons":
+        if fields.get("deduct_keyword"):
+            dk = normalize_coupon_text(str(fields["deduct_keyword"]))
+            dk = re.sub(r"抵扣[券卷]$", "", dk).strip()
+            if dk and dk not in ("全部", "所有", "抵扣", "券", "卷"):
+                fields["deduct_keyword"] = dk
+            else:
+                fields.pop("deduct_keyword", None)
+
     return action.model_copy(update={"fields": fields})
 
 
@@ -931,10 +1209,16 @@ def validate_composite_risk(actions: list[PlannedAction], raw_text: str = "") ->
     """
     cleaned = strip_at_mentions(raw_text)
 
-    # 1) Wildcard '核销所有券 / 全部券' MUST escalate; '网费清空' is handled by dedicated yinxing_clear_netfee
-    #    (only block if an action wrongly stayed as yinxing_netfee_adjust with guessed delta like money=-1!)
-    if cleaned and ALL_COUPONS_RE.search(cleaned):
-        return "涉及「核销所有/全部优惠券」，无法自动校验明细与总额，已拦截转人工核实！"
+    # 1) Wildcard '核销所有券 / 清空所有券 / 全部券' MUST escalate unless text explicitly says '抵扣券'!
+    #    ('清零抵扣券' only zeroes deduct coupons and must NEVER silently substitute for clearing all regular coupons!)
+    if cleaned and ALL_COUPONS_RE.search(cleaned) and not (
+        "抵扣" in cleaned and any(a.intent == "yinxing_clear_deduct_coupons" for a in actions)
+    ):
+        return "涉及「核销/清空所有优惠券」（非特指抵扣券），无法自动校验明细与总额，已拦截转人工核实！"
+    if cleaned and "抵扣" not in cleaned and any(
+        a.intent in ("yinxing_clear_deduct_coupons", "yinxing_select_clear_deduct_coupons") for a in actions
+    ):
+        return "消息未明确提及「抵扣券」，防止误用清零抵扣券工具处理普通优惠券，已拦截转人工核实！"
     if cleaned and ALL_NETFEE_CLEAR_RE.search(cleaned) and not any(
         a.intent == "yinxing_clear_netfee" for a in actions
     ):
@@ -961,7 +1245,11 @@ def validate_composite_risk(actions: list[PlannedAction], raw_text: str = "") ->
             if not ln_uids:
                 continue
             ln_acts = _extract_single_block_actions(ln)
-            if not ln_acts and (ln.rstrip().endswith(("..", "…")) or not (set(ln_uids) & action_uids)):
+            if (
+                not ln_acts
+                and not _BARE_UID_LINE_RE.fullmatch(ln.strip())
+                and (ln.rstrip().endswith(("..", "…")) or not (set(ln_uids) & action_uids))
+            ):
                 return (
                     f"多行消息中存在未识别或被截断的会员奖励行（{ln[:32]}），"
                     "为防止漏发或错发金额，已拦截转人工核实！"
@@ -982,6 +1270,11 @@ def validate_composite_risk(actions: list[PlannedAction], raw_text: str = "") ->
                 and "网费" not in cleaned
             ):
                 return f"原文包含套餐/代金券格式（{_PROMO_PAIR_RE.search(cleaned).group(0)}）而非纯网费金额，已拦截防止误补网费！"
+            if (
+                cleaned
+                and re.search(r"(?:停车费?|打车费?|车费|网费|补\d+(?:\.\d+)?)[^\n]{0,8}[2-9二两三四五]\s*次", cleaned)
+            ):
+                return "原文包含「多次」（如补30停车费2次），无法确定金额是单次还是合计，已拦截转人工核实！"
             try:
                 if m_str and abs(float(m_str)) > _MAX_SAFE_SINGLE_NETFEE:
                     return f"网费金额异常偏大（money={m_str}，疑似会员ID与金额粘连），已拦截转人工核实！"
@@ -992,67 +1285,8 @@ def validate_composite_risk(actions: list[PlannedAction], raw_text: str = "") ->
             if kw and (re.fullmatch(r"\d{4,}", kw) or re.search(r"\d+\s*元\s*\d+", kw)):
                 return f"疑似 OCR 漏字导致核销券关键词异常（coupon_keyword={kw}），已拦截转人工核实！"
 
-    if len(actions) <= 1:
-        return None
-
-    cancels = [a for a in actions if a.intent == "yinxing_cancel_coupon"]
-    topups = [
-        a
-        for a in actions
-        if a.intent == "yinxing_netfee_adjust"
-        and str(a.fields.get("money") or "").strip()
-        and not str(a.fields.get("money") or "").strip().startswith("-")
-    ]
-    points_deducts = [
-        a
-        for a in actions
-        if a.intent == "yinxing_points_adjust"
-        and (
-            str(a.fields.get("points_delta") or "").strip().startswith("-")
-            or str(a.fields.get("target_points") or "").strip() == "0"
-        )
-    ]
-
-    # 3) Coupon-to-netfee monetary consistency check (grouped by UID when multi-line distinct UIDs are present,
-    #    so '26035813扣一张饮品券\n26002580核销3张50卷补150' validates 26002580 independently!)
-    if cancels and topups and not points_deducts:
-        topup_uids: set[str] = set()
-        for t in topups:
-            topup_uids.update(_find_all_8digit_uids(str(t.fields.get("uid") or "")))
-        relevant_cancels = [
-            c
-            for c in cancels
-            if not topup_uids
-            or not _find_all_8digit_uids(str(c.fields.get("uid") or ""))
-            or bool(set(_find_all_8digit_uids(str(c.fields.get("uid") or ""))) & topup_uids)
-        ]
-        total_face = 0.0
-        all_yuan = bool(relevant_cancels)
-        for c in relevant_cancels:
-            fv = _parse_coupon_yuan_face_value(str(c.fields.get("coupon_keyword") or ""))
-            if fv is None:
-                all_yuan = False
-                break
-            qty = parse_cn_int(c.fields.get("quantity"), default=1)
-            total_face += fv * qty
-
-        if all_yuan and total_face > 0:
-            try:
-                # Yinxing batch netfee top-up credits `money` to EACH UID in a comma-separated list
-                # (e.g. '26033502,26033503 各扣两张五十券补一百' -> 2*2*50 == 2*100 == 200!)
-                total_topup = sum(
-                    float(str(t.fields.get("money")))
-                    * max(1, len(_find_all_8digit_uids(str(t.fields.get("uid") or ""))))
-                    for t in topups
-                )
-            except ValueError:
-                return None
-            if abs(total_face - total_topup) > 0.01:
-                return (
-                    f"复合核销金额核对不一致：待核销券总面额为 {total_face:g} 元，"
-                    f"但要求补网费 {total_topup:g} 元，已自动拦截转人工核实！"
-                )
-
+    # 3) Composite cancel+netfee (e.g. '核销一张100补20' = 满100送20 coupon) executes exactly as requested by customer!
+    #    Excessive top-up amounts (>2000) are already blocked by guard #2 above.
     return None
 
 
@@ -1098,6 +1332,11 @@ def merge_llm_with_deterministic_actions(
         return deduplicate_actions(expand_multi_uid_actions(order_actions_safely(cleaned_llm)))
 
     det_intents = [a.intent for a in det_actions]
+
+    # Correction O: WeCom quote-reply cancel ('万达店-小琳：\n25864279补一张4小时大厅包时卷\n把这个卷作废掉')
+    # Strictly execute ONLY the single cancellation of the quoted voucher; NEVER let 7B re-issue it!
+    if len(det_actions) == 1 and str(det_actions[0].note or "").startswith("引用作废:"):
+        return deduplicate_actions(expand_multi_uid_actions(det_actions))
 
     # Correction A: Multi-line or glued single-line distinct UID + distinct money
     # (e.g. '28977147补88网费\n28991781补9元网费' or '27895784补3027895788补15')
@@ -1147,13 +1386,17 @@ def merge_llm_with_deterministic_actions(
         cleaned_llm = [a for a in cleaned_llm if a.intent != "yinxing_issue_coupon"]
         llm_intents = [a.intent for a in cleaned_llm]
 
-    # Correction C: '25408561补10（活动）' misclassified as yinxing_issue_coupon when text has NO coupon/hour words!
+    # Correction C: '25408561补10（活动）', '26009791补29.8上机使用优惠卷扣网费了', '补两个小时网费59.6'
+    # misclassified as yinxing_issue_coupon when deterministic parser ONLY sees a netfee top-up!
     if (
         llm_intents == ["yinxing_issue_coupon"]
         and det_intents == ["yinxing_netfee_adjust"]
-        and not COUPON_HINT_RE.search(cleaned_text)
+        and (
+            not COUPON_HINT_RE.search(cleaned_text)
+            or bool(re.search(r"扣网费|网费\s*\d+(?:\.\d+)?", cleaned_text))
+        )
     ):
-        return expand_multi_uid_actions(det_actions)
+        return deduplicate_actions(expand_multi_uid_actions(det_actions))
 
     # Correction D: '27971777帮忙补6小时' / '补通宵' / '补早鸟' / '补夜机' / '补99代600' misclassified as netfee -> issue coupon!
     if (
@@ -1171,6 +1414,13 @@ def merge_llm_with_deterministic_actions(
     # -> upgrade directly to dedicated yinxing_clear_netfee workflow!
     if det_intents == ["yinxing_clear_netfee"] and llm_intents == ["yinxing_netfee_adjust"]:
         return deduplicate_actions(expand_multi_uid_actions(det_actions))
+
+    # Correction N: Dedicated Yinxing tool workflows (删除请客关联 / 解绑 / 清零抵扣券 / 选择清除抵扣券)
+    # When deterministic parser matched one of these 4 exact tool intents and LLM misclassified it as
+    # yinxing_clear_netfee / yinxing_cancel_coupon / yinxing_member_info, strictly prefer deterministic actions!
+    if any(i in _NEW_TOOL_INTENTS for i in det_intents) and not any(i in _NEW_TOOL_INTENTS for i in llm_intents):
+        if set(llm_intents) <= {"yinxing_clear_netfee", "yinxing_cancel_coupon", "yinxing_member_info", "yinxing_update_level", "yinxing_netfee_adjust"}:
+            return deduplicate_actions(expand_multi_uid_actions(order_actions_safely(det_actions)))
 
     # Correction M: '把id26503626早场卷清一下' misclassified by 7B as yinxing_clear_netfee -> yinxing_cancel_coupon!
     if (
@@ -1277,5 +1527,15 @@ def merge_llm_with_deterministic_actions(
         # Never drop an explicit coupon cancellation when LLM only returned a points/netfee action!
         enriched.append(det_actions[0])
         llm_intent_set.add("yinxing_cancel_coupon")
+    elif (
+        len(det_actions) == 1
+        and det_actions[0].intent == "yinxing_netfee_adjust"
+        and "yinxing_netfee_adjust" not in llm_intent_set
+        and any(i in ("yinxing_clear_deduct_coupons", "yinxing_select_clear_deduct_coupons", "yinxing_cancel_coupon") for i in llm_intent_set)
+        and "网费" in cleaned_text
+    ):
+        # Never drop an explicit netfee top-up ('赠送150网费') paired with a coupon/deduct clear!
+        enriched.append(det_actions[0])
+        llm_intent_set.add("yinxing_netfee_adjust")
 
     return deduplicate_actions(expand_multi_uid_actions(order_actions_safely(enriched)))
